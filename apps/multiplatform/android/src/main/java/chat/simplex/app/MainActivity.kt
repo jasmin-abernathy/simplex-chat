@@ -28,12 +28,19 @@ import chat.simplex.common.views.onboarding.*
 import chat.simplex.common.platform.*
 import chat.simplex.res.MR
 import java.lang.ref.WeakReference
+import java.security.MessageDigest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import org.json.JSONObject
 
 class MainActivity: FragmentActivity() {
   private var verifiedChatOrganizationId: String? = null
   private var mayCreateAssociationGroup: Boolean = false
   private var associationAccent: String? = null
   private var associationLogo: String? = null
+  private var chatGrant: VergerChatAuthorization.Grant? = null
+  private fun linkHash(link: String): String = MessageDigest.getInstance("SHA-256").digest(link.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 0xff) }
   private fun groupPreferenceKey(): String = "groupId." + (verifiedChatOrganizationId ?: "unverified")
 
   companion object {
@@ -57,20 +64,19 @@ class MainActivity: FragmentActivity() {
       window.setFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
     }
     super.onCreate(savedInstanceState)
-    val grant = if (savedInstanceState == null) VergerChatAuthorization.consume() else null
-    verifiedChatOrganizationId = savedInstanceState?.getString("verifiedChatOrganizationId") ?: grant?.organizationId
-    mayCreateAssociationGroup = savedInstanceState?.getBoolean("mayCreateAssociationGroup")
-      ?: (grant?.canCreateGroup == true)
-    associationAccent = savedInstanceState?.getString("associationAccent") ?: grant?.accentColor
-    associationLogo = savedInstanceState?.getString("associationLogo") ?: grant?.logo
-    // testJson()
-    // When call ended and orientation changes, it re-process old intent, it's unneeded.
-    // Only needed to be processed on first creation of activity
-    if (savedInstanceState == null) {
-      processNotificationIntent(intent)
-      processVergerIntent(intent)
-      // Verger ne propose pas le partage externe vers des chats privés arbitraires.
+    val grant = VergerChatAuthorization.consume()
+    if (grant == null) {
+      // A restored activity or an external link must not inherit another member's authorization.
+      startActivity(Intent(this, VergerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
+      finish()
+      return
     }
+    chatGrant = grant
+    verifiedChatOrganizationId = grant.organizationId
+    mayCreateAssociationGroup = grant.canCreateGroup
+    associationAccent = grant.accentColor
+    associationLogo = grant.logo
+    chatModel.chatId.value = null
     if (ChatController.appPrefs.privacyProtectScreen.get()) {
       Log.d(TAG, "onCreate: set FLAG_SECURE")
       window.setFlags(
@@ -91,18 +97,63 @@ class MainActivity: FragmentActivity() {
           }
         }
         val groupPrefs = remember { getSharedPreferences("verger-group", MODE_PRIVATE) }
-        val boundGroup = remember { mutableStateOf(groupPrefs.getLong(groupPreferenceKey(), -1).takeIf { it > 0 }) }
+        val link = remember { mutableStateOf(grant.link) }
+        val boundGroup = remember {
+          val existing = groupPrefs.getLong(groupPreferenceKey(), -1).takeIf { it > 0 }
+          val verified = grant.link == null || groupPrefs.getString(groupPreferenceKey() + ".linkHash", "") == linkHash(grant.link)
+          mutableStateOf(if (verified) existing else null)
+        }
+        val otherGroups = remember {
+          groupPrefs.all.filterKeys { it.startsWith("groupId.") && it != groupPreferenceKey() }
+            .values.filterIsInstance<Long>().toSet()
+        }
+        val opened = remember { mutableStateOf(false) }
+        var publishError by remember { mutableStateOf<String?>(null) }
+        var retry by remember { mutableStateOf(0) }
+        val groupId = boundGroup.value
+        val ownerGroup = groupId?.let { chatModel.getGroupChat(it)?.chatInfo as? ChatInfo.Group }
+        LaunchedEffect(groupId, link.value, ownerGroup?.groupInfo?.isOwner, chatModel.chatRunning.value, retry) {
+          if (!grant.canCreateGroup || link.value != null || groupId == null ||
+              ownerGroup?.groupInfo?.isOwner != true || chatModel.chatRunning.value != true) return@LaunchedEffect
+          try {
+            publishError = null
+            val groupLink = chatModel.controller.apiGetGroupLink(null, groupId)
+              ?: chatModel.controller.apiCreateGroupLink(null, groupId)
+              ?: throw IllegalStateException("Impossible de préparer le lien du groupe existant.")
+            val canonical = groupLink.connLinkContact.simplexChatUri(short = false)
+            check(VergerGroupPolicy.isGroupInvitation(canonical)) { "Lien du groupe non reconnu." }
+            withContext(Dispatchers.IO) {
+              VergerMessagingApi.request(grant.token, "PUT", body = JSONObject().put("device", grant.device).put("link", canonical))
+              check(groupPrefs.edit().putString(groupPreferenceKey() + ".linkHash", linkHash(canonical)).commit())
+            }
+            link.value = canonical
+          } catch (cancelled: CancellationException) {
+            throw cancelled
+          } catch (_: Exception) {
+            publishError = "Le groupe existe sur cet appareil, mais son invitation n’a pas pu être enregistrée. Réessayez sans recréer de groupe."
+          }
+        }
+        publishError?.let { error ->
+          Text(error, modifier = Modifier.padding(horizontal = 12.dp))
+          TextButton(onClick = { retry++ }) { Text("Réessayer") }
+        }
         Box(Modifier.weight(1f)) {
-          CompositionLocalProvider(LocalVergerAssociationLogo provides associationLogo) {
+          CompositionLocalProvider(
+            LocalVergerAssociationLogo provides associationLogo,
+            LocalVergerGroupInvitation provides link.value,
+            LocalVergerOtherGroupIds provides otherGroups,
+            LocalVergerGroupOpened provides opened
+          ) {
             AppScreen(
               vergerGroupOnly = true,
               vergerGroupId = boundGroup.value,
-              vergerCanCreateGroup = mayCreateAssociationGroup,
+              vergerCanCreateGroup = grant.canCreateGroup && link.value == null,
               vergerAccent = associationAccent,
               onVergerGroupSelected = { selected ->
-                if (boundGroup.value == null && selected > 0) {
-                  groupPrefs.edit().putLong(groupPreferenceKey(), selected).apply()
-                  boundGroup.value = selected
+                if (selected > 0 && selected !in otherGroups && (boundGroup.value == null || boundGroup.value == selected)) {
+                  val edit = groupPrefs.edit().putLong(groupPreferenceKey(), selected)
+                  link.value?.let { edit.putString(groupPreferenceKey() + ".linkHash", linkHash(it)) }
+                  if (edit.commit()) boundGroup.value = selected
                 }
               }
             )
@@ -114,30 +165,19 @@ class MainActivity: FragmentActivity() {
     SimplexApp.context.schedulePeriodicWakeUp()
   }
 
-  override fun onSaveInstanceState(outState: Bundle) {
-    outState.putString("verifiedChatOrganizationId", verifiedChatOrganizationId)
-    outState.putBoolean("mayCreateAssociationGroup", mayCreateAssociationGroup)
-    outState.putString("associationAccent", associationAccent)
-    outState.putString("associationLogo", associationLogo)
-    super.onSaveInstanceState(outState)
-  }
-
-  /** Les liens vers des contacts ou d'autres groupes ne doivent pas ouvrir
-   * un second espace de messagerie dans le Verger. */
-  private fun processVergerIntent(intent: Intent?) {
-    if (intent?.action == Intent.ACTION_VIEW) {
-      val bound = getSharedPreferences("verger-group", MODE_PRIVATE).getLong(groupPreferenceKey(), -1) > 0
-      if (bound || !VergerGroupPolicy.isGroupInvitation(intent.data?.toString())) {
-        Toast.makeText(this, "Lien refusé : seul le groupe privé de l'association est accessible", Toast.LENGTH_LONG).show()
-        return
-      }
-    }
-    processIntent(intent)
-  }
-
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
-    processVergerIntent(intent)
+    val fresh = VergerChatAuthorization.consume()
+    if (fresh != null) {
+      VergerChatAuthorization.grant(fresh.organizationId, fresh.canCreateGroup, fresh.accentColor, fresh.logo, fresh.token, fresh.device, fresh.link)
+      recreate()
+      return
+    }
+    // Never open arbitrary external SimpleX links inside an association.
+    if (chatGrant == null) {
+      startActivity(Intent(this, VergerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
+      finish()
+    }
   }
 
   override fun onResume() {
