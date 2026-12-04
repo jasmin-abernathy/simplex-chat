@@ -507,7 +507,7 @@ private fun VergerClosedGroupList(groupId: Long?, onGroupSelected: (Long) -> Uni
                   directLink = groupPlan.groupSLinkInfo_?.direct ?: true,
                   groupShortLinkData = shortData, verifiedDomain = plan.planSimplexName?.nameDomain)
                 val info = (prepared?.chatInfo as? ChatInfo.Group)?.groupInfo
-                if (info == null) {
+                if (prepared == null || info == null) {
                   joinStatus = "La préparation du groupe a échoué. Réessayez sans recréer de discussion."
                   return@LaunchedEffect
                 }
