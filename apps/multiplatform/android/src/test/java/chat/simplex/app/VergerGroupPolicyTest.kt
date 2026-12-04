@@ -5,6 +5,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VergerGroupPolicyTest {
+  @Test fun updateKeepsOriginalGroupInsteadOfCreatingAnother() {
+    assertFalse(VergerGroupPolicy.mayCreateNewGroup(true, 42L, 0))
+    assertFalse(VergerGroupPolicy.mayCreateNewGroup(true, null, 1))
+    assertFalse(VergerGroupPolicy.mayCreateNewGroup(false, null, 0))
+    assertTrue(VergerGroupPolicy.mayCreateNewGroup(true, null, 0))
+  }
+
+  @Test fun acceptsHistoricalGroupLinksButNotPersonalContacts() {
+    val base = "https://simplex.chat/contact#/?v=2-7&smp=smp%3A%2F%2Fexample.test%2Fqueue"
+    val group = base + "&data=%7B%22groupLinkId%22%3A%22existing-group-id%22%7D"
+    assertTrue(VergerGroupPolicy.isGroupInvitation(group))
+    assertFalse(VergerGroupPolicy.isGroupInvitation(base))
+    assertFalse(VergerGroupPolicy.isGroupInvitation(group.replace("groupLinkId", "otherId")))
+    assertFalse(VergerGroupPolicy.isGroupInvitation(group.replace("simplex.chat", "evil.test")))
+    assertFalse(VergerGroupPolicy.isGroupInvitation(group + "&data=%7B%7D"))
+  }
+
   @Test fun acceptsPrivateGroupInvitationsOnly() {
     assertTrue(VergerGroupPolicy.isGroupInvitation("https://simplex.chat/g#private-test"))
     assertTrue(VergerGroupPolicy.isGroupInvitation("https://smp4.simplex.im/g#private-test"))
