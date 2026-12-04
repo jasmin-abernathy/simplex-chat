@@ -227,7 +227,8 @@ class VergerActivity : FragmentActivity() {
           if (!isFinishing && !isDestroyed) {
             VergerChatAuthorization.grant(
               organizationId, canCreate,
-              accentColor.takeIf { Regex("^#[0-9a-fA-F]{6}$").matches(it) }, logo, token, device, link
+              accentColor.takeIf { Regex("^#[0-9a-fA-F]{6}$").matches(it) }, logo, token, device, link,
+              canRecoverExisting = role == "administrator" && registry.optString("state") == "reserved" && link == null
             )
             // Keep VergerActivity and its WebView (including its in-memory session) on the back stack.
             startActivity(Intent(this, MainActivity::class.java))
