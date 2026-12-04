@@ -64,14 +64,20 @@ main_activity = (root / "apps/multiplatform/android/src/main/java/chat/simplex/a
 bridge = bridge_code
 chat_auth = (root / "apps/multiplatform/android/src/main/java/chat/simplex/app/VergerChatAuthorization.kt").read_text(encoding="utf-8")
 group_view = (root / "apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/App.kt").read_text(encoding="utf-8")
-assert 'vergerCanCreateGroup = mayCreateAssociationGroup' in main_activity
+assert 'vergerCanCreateGroup = grant.canCreateGroup && link.value == null' in main_activity
+assert 'val canCreate = role == "administrator" && registry.optBoolean("canCreate") && link == null' in bridge
+assert 'VergerMessagingApi.request(token, "POST", "/reserve"' in bridge
+assert 'VergerMessagingApi.request(grant.token, "PUT"' in main_activity
+assert 'selected !in otherGroups' in main_activity
 assert 'VergerChatAuthorization.consume()' in main_activity
 assert 'fun openChat(token: String, organizationId: String, accentColor: String)' in bridge
 assert 'https://app.lepotager.org/verger-api/api/v1/session' in bridge
 assert 'role == "administrator"' in bridge
 assert 'finish()\n  }\n\n  private fun saveVerificationProof' not in bridge
 assert 'AddGroupView(' in group_view and 'onGroupCreated = onGroupSelected' in group_view
-assert 'if (!canCreateGroup)' in group_view
+assert '} else if (canCreateGroup) {' in group_view
+assert 'LocalVergerGroupInvitation.current' in group_view
+assert 'known.groupId !in otherIds' in group_view
 assert 'groupId.' in main_activity
 print('Verger: chat navigation retains activity; server role authorizes president group creation: OK')
 
