@@ -430,6 +430,8 @@ val LocalVergerAssociationLogo = compositionLocalOf<String?> { null }
 val LocalVergerGroupInvitation = compositionLocalOf<String?> { null }
 val LocalVergerOtherGroupIds = compositionLocalOf<Set<Long>> { emptySet() }
 val LocalVergerGroupOpened = compositionLocalOf<MutableState<Boolean>?> { null }
+val LocalVergerPreviousGroupId = compositionLocalOf<Long?> { null }
+val LocalVergerCanRecoverExisting = compositionLocalOf { false }
 
 /** A group link is fetched only after authorization by the Verger API.
  * Local group identifiers are not shared across devices. Resolve the canonical
@@ -441,6 +443,8 @@ private fun VergerClosedGroupList(groupId: Long?, onGroupSelected: (Long) -> Uni
     .filter { it.groupInfo.membership.memberActive && it.groupInfo.groupId !in otherIds }
   val group = groups.firstOrNull { it.groupInfo.groupId == groupId }
   val invitation = LocalVergerGroupInvitation.current
+  val previousGroupId = LocalVergerPreviousGroupId.current
+  val canRecoverExisting = LocalVergerCanRecoverExisting.current
   val associationLogo = LocalVergerAssociationLogo.current
   val opened = LocalVergerGroupOpened.current
   var joinStarted by rememberSaveable(invitation) { mutableStateOf(false) }
@@ -460,9 +464,10 @@ private fun VergerClosedGroupList(groupId: Long?, onGroupSelected: (Long) -> Uni
         is GroupLinkPlan.ConnectingProhibit -> groupPlan.groupInfo_
         else -> null
       }
-      if (known != null && known.groupId !in otherIds && known.membership.memberActive) {
+      if (known != null && known.groupId !in otherIds && known.membership.memberActive &&
+          (previousGroupId == null || previousGroupId == known.groupId)) {
         onGroupSelected(known.groupId)
-      } else if (groupPlan is GroupLinkPlan.Ok && !joinStarted) {
+      } else if (groupPlan is GroupLinkPlan.Ok && !joinStarted && previousGroupId == null) {
         joinStarted = true
         // SimpleX displays its own profile/connection confirmation when required.
         planAndConnect(null, invitation, close = null, filterKnownGroup = { knownGroup ->
@@ -504,30 +509,40 @@ private fun VergerClosedGroupList(groupId: Long?, onGroupSelected: (Long) -> Uni
         Text("Le groupe enregistré n’est pas disponible sur ce profil. Retrouvez votre profil de messagerie d’origine. Aucun nouveau groupe ne sera créé.")
       }
     } else if (invitation != null) {
-      Text(if (joinPending) "Connexion au groupe en attente. Vérifiez votre profil et réessayez si nécessaire." else "Nous retrouvons le groupe de votre association.")
+      Text(if (previousGroupId != null) "Nous vérifions le lien avec votre groupe existant. Votre historique est conservé. Aucun autre groupe ne sera créé."
+        else if (joinPending) "Connexion au groupe en attente. Vérifiez votre profil et réessayez si nécessaire." else "Nous retrouvons le groupe de votre association.")
       Button(onClick = { joinStarted = false; joinPending = false; retry++ }, enabled = chatModel.chatRunning.value == true, modifier = Modifier.fillMaxWidth()) {
         Text("Rejoindre / retrouver la discussion")
       }
-    } else if (canCreateGroup) {
+    } else if (canCreateGroup || canRecoverExisting) {
       val owned = groups.filter { it.groupInfo.isOwner }
       if (owned.isNotEmpty()) {
         Text("Un groupe existe déjà sur ce téléphone. Retrouvez-le plutôt que de le recréer.")
         owned.forEach { candidate ->
-          Button(onClick = { onGroupSelected(candidate.groupInfo.groupId) }, modifier = Modifier.fillMaxWidth()) {
-            Text("Utiliser : " + candidate.localDisplayName)
+          Button(onClick = {
+            onGroupSelected(candidate.groupInfo.groupId)
+          }, modifier = Modifier.fillMaxWidth()) {
+            Text("Retrouver : " + candidate.localDisplayName)
           }
         }
-      }
-      Text("Si votre association n’a encore aucun groupe, vous pouvez en créer un.")
-      Button(onClick = {
-        creationOpened = true
-        ModalManager.start.showCustomModal { close ->
-          AddGroupView(chatModel, chatModel.currentRemoteHost.value, close = { creationOpened = false; close() },
-            closeAll = { creationOpened = false; ModalManager.start.closeModals() },
-            onGroupCreated = onGroupSelected, associationLogo = associationLogo)
+        // Never offer the creation button while an eligible existing owner group
+        // can be recovered. The selection above preserves its history.
+      } else if (previousGroupId != null) {
+        Text("Votre groupe existant est enregistré. Retrouvez son profil de messagerie. Aucun nouveau groupe ne sera créé.")
+      } else if (canCreateGroup) {
+        Text("Si votre association n’a encore aucun groupe, vous pouvez en créer un.")
+        Button(onClick = {
+          creationOpened = true
+          ModalManager.start.showCustomModal { close ->
+            AddGroupView(chatModel, chatModel.currentRemoteHost.value, close = { creationOpened = false; close() },
+              closeAll = { creationOpened = false; ModalManager.start.closeModals() },
+              onGroupCreated = onGroupSelected, associationLogo = associationLogo)
+          }
+        }, enabled = !creationOpened && chatModel.chatRunning.value == true && chatModel.currentUser.value != null, modifier = Modifier.fillMaxWidth()) {
+          Text("Créer le groupe de l'association")
         }
-      }, enabled = !creationOpened && chatModel.chatRunning.value == true, modifier = Modifier.fillMaxWidth()) {
-        Text("Créer le groupe de l'association")
+      } else {
+        Text("Un groupe est réservé sur un autre appareil. Ouvrez la messagerie sur cet appareil pour retrouver le groupe.")
       }
     } else {
       Text("Le groupe de l’association n’est pas encore disponible. La présidence doit enregistrer le groupe existant ou en créer un.")
