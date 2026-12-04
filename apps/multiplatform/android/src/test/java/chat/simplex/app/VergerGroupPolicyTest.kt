@@ -12,6 +12,18 @@ class VergerGroupPolicyTest {
     assertTrue(VergerGroupPolicy.mayCreateNewGroup(true, null, 0))
   }
 
+  @Test fun preparedGroupCanBeRecoveredBeforeAdmission() {
+    assertTrue(VergerGroupPolicy.mayBindGroup(42L, null, emptySet(), false, true))
+    assertTrue(VergerGroupPolicy.mayBindGroup(42L, 42L, emptySet(), false, true))
+    assertTrue(VergerGroupPolicy.mayBindGroup(42L, null, emptySet(), true, false))
+    assertFalse(VergerGroupPolicy.mayBindGroup(42L, null, setOf(42L), true, true))
+    assertFalse(VergerGroupPolicy.mayBindGroup(42L, 43L, emptySet(), true, true))
+    assertFalse(VergerGroupPolicy.mayBindGroup(42L, null, emptySet(), false, false))
+    assertTrue(VergerGroupPolicy.maySendPreparedJoin(true, false))
+    assertFalse(VergerGroupPolicy.maySendPreparedJoin(true, true))
+    assertFalse(VergerGroupPolicy.maySendPreparedJoin(false, false))
+  }
+
   @Test fun acceptsHistoricalGroupLinksButNotPersonalContacts() {
     val base = "https://simplex.chat/contact#/?v=2-7&smp=smp%3A%2F%2Fexample.test%2Fqueue"
     val group = base + "&data=%7B%22groupLinkId%22%3A%22existing-group-id%22%7D"
