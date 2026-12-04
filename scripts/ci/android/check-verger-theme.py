@@ -83,7 +83,13 @@ assert 'previousGroup == null || previousGroup == selected' in main_activity
 assert 'canRecoverExisting' in bridge
 assert 'recoverExisting", grant.canRecoverExisting' in main_activity
 assert 'LocalVergerGroupInvitation.current' in group_view
-assert 'known.groupId !in otherIds' in group_view
+assert 'VergerGroupPolicy.mayBindGroup(info.groupId, previousGroupId, otherIds,' in group_view
+assert 'apiPrepareGroup(null, plan.connLink' in group_view
+assert 'apiConnectPreparedGroup(null, info.groupId, incognito, msg = null)' in group_view
+assert 'VergerGroupPolicy.maySendPreparedJoin(prepared != null, prepared?.connLinkStartedConnection == true)' in group_view
+assert 'val group = allGroups.firstOrNull' in group_view
+assert 'group.groupInfo.membership.memberPending' in group_view
+assert 'group.groupInfo.membership.memberCurrent && group.groupInfo.membership.memberActive' in group_view
 assert 'groupId.' in main_activity
 print('Verger: chat navigation retains activity; server role authorizes president group creation: OK')
 
