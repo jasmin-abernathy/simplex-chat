@@ -75,7 +75,13 @@ assert 'https://app.lepotager.org/verger-api/api/v1/session' in bridge
 assert 'role == "administrator"' in bridge
 assert 'finish()\n  }\n\n  private fun saveVerificationProof' not in bridge
 assert 'AddGroupView(' in group_view and 'onGroupCreated = onGroupSelected' in group_view
-assert '} else if (canCreateGroup) {' in group_view
+assert 'VergerGroupPolicy.mayCreateNewGroup(canCreateGroup, previousGroupId, owned.size)' in group_view
+assert 'LocalVergerPreviousGroupId provides previousGroup' in main_activity
+assert 'getSharedPreferences("verger-group", MODE_PRIVATE)' in main_activity
+assert 'groupPrefs.getLong(groupPreferenceKey(), -1)' in main_activity
+assert 'previousGroup == null || previousGroup == selected' in main_activity
+assert 'canRecoverExisting' in bridge
+assert 'recoverExisting", grant.canRecoverExisting' in main_activity
 assert 'LocalVergerGroupInvitation.current' in group_view
 assert 'known.groupId !in otherIds' in group_view
 assert 'groupId.' in main_activity
