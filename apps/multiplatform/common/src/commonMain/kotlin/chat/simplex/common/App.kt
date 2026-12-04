@@ -427,34 +427,61 @@ fun StartPartOfScreen(
 
 
 val LocalVergerAssociationLogo = compositionLocalOf<String?> { null }
+val LocalVergerGroupInvitation = compositionLocalOf<String?> { null }
+val LocalVergerOtherGroupIds = compositionLocalOf<Set<Long>> { emptySet() }
+val LocalVergerGroupOpened = compositionLocalOf<MutableState<Boolean>?> { null }
 
-/** Groupe privé : pas d'annuaire public et un seul groupe associé à l'organisation.
- * La création est réservée à la présidence vérifiée par le serveur Verger. */
+/** A group link is fetched only after authorization by the Verger API.
+ * Local group identifiers are not shared across devices. Resolve the canonical
+ * link with the SimpleX engine rather than matching by a display name. */
 @Composable
 private fun VergerClosedGroupList(groupId: Long?, onGroupSelected: (Long) -> Unit, canCreateGroup: Boolean) {
+  val otherIds = LocalVergerOtherGroupIds.current
   val groups = chatModel.chats.value.mapNotNull { it.chatInfo as? ChatInfo.Group }
-    .filter { it.groupInfo.membership.memberActive }
+    .filter { it.groupInfo.membership.memberActive && it.groupInfo.groupId !in otherIds }
   val group = groups.firstOrNull { it.groupInfo.groupId == groupId }
-  val invitation = rememberSaveable { mutableStateOf("") }
-  val groupCreationOpened = rememberSaveable { mutableStateOf(false) }
+  val invitation = LocalVergerGroupInvitation.current
   val associationLogo = LocalVergerAssociationLogo.current
-  val openGroupCreation: () -> Unit = {
-    ModalManager.start.showCustomModal { close ->
-      AddGroupView(
-        chatModel,
-        chatModel.currentRemoteHost.value,
-        close,
-        closeAll = { ModalManager.start.closeModals() },
-        onGroupCreated = onGroupSelected,
-        associationLogo = associationLogo
-      )
+  val opened = LocalVergerGroupOpened.current
+  var joinStarted by rememberSaveable(invitation) { mutableStateOf(false) }
+  var retry by remember { mutableStateOf(0) }
+  var joinPending by remember { mutableStateOf(false) }
+  var creationOpened by remember { mutableStateOf(false) }
+
+  LaunchedEffect(groupId, invitation, groups.map { it.groupInfo.groupId to it.groupInfo.membership.memberStatus }, chatModel.chatRunning.value, chatModel.currentUser.value, retry) {
+    if (groupId != null || invitation == null || !VergerGroupPolicy.isGroupInvitation(invitation) ||
+        chatModel.chatRunning.value != true || chatModel.currentUser.value == null) return@LaunchedEffect
+    try {
+      val plan = chatModel.controller.apiConnectPlan(null, invitation, inProgress = mutableStateOf(true))
+      val groupPlan = (plan?.component4() as? ConnectionPlan.GroupLink)?.groupLinkPlan
+      val known = when (groupPlan) {
+        is GroupLinkPlan.Known -> groupPlan.groupInfo
+        is GroupLinkPlan.OwnLink -> groupPlan.groupInfo
+        is GroupLinkPlan.ConnectingProhibit -> groupPlan.groupInfo_
+        else -> null
+      }
+      if (known != null && known.groupId !in otherIds && known.membership.memberActive) {
+        onGroupSelected(known.groupId)
+      } else if (groupPlan is GroupLinkPlan.Ok && !joinStarted) {
+        joinStarted = true
+        // SimpleX displays its own profile/connection confirmation when required.
+        planAndConnect(null, invitation, close = null, filterKnownGroup = { knownGroup ->
+          if (knownGroup.groupId !in otherIds && knownGroup.membership.memberActive) onGroupSelected(knownGroup.groupId)
+        })
+      } else {
+        joinPending = true
+      }
+    } catch (cancelled: CancellationException) {
+      throw cancelled
+    } catch (_: Exception) {
+      joinPending = true
     }
   }
-  LaunchedEffect(canCreateGroup, groupId, chatModel.chatRunning.value) {
-    if (canCreateGroup && groupId == null && groups.isEmpty() &&
-        chatModel.chatRunning.value == true && !groupCreationOpened.value) {
-      groupCreationOpened.value = true
-      openGroupCreation()
+
+  LaunchedEffect(group?.groupInfo?.groupId, group?.groupInfo?.membership?.memberCurrent) {
+    if (group != null && group.groupInfo.membership.memberCurrent && opened?.value == false) {
+      opened.value = true
+      chatModel.chatId.value = group.id
     }
   }
   Column(
@@ -462,65 +489,52 @@ private fun VergerClosedGroupList(groupId: Long?, onGroupSelected: (Long) -> Uni
     verticalArrangement = Arrangement.spacedBy(14.dp)
   ) {
     Text("Messagerie de l'association", style = MaterialTheme.typography.h5)
-    Text("Discussions chiffrées de bout en bout. L’accès au groupe dépend d’une invitation de ses responsables.")
+    Text("Discussions chiffrées de bout en bout.")
     if (groupId != null) {
       if (group != null) {
         Text("Groupe associé : " + group.localDisplayName)
-        if (group.groupInfo.isOwner && group.groupInfo.groupProfile.memberAdmission?.review != MemberCriteria.All) {
-          Text("Pour recevoir une demande à chaque arrivée par lien, activez l’examen pour tout le monde dans les réglages d’admission du groupe.")
+        if (group.groupInfo.membership.memberCurrent) {
+          Button(onClick = { opened?.value = true; chatModel.chatId.value = group.id }, modifier = Modifier.fillMaxWidth()) {
+            Text("Ouvrir la discussion")
+          }
+        } else {
+          Text("Votre connexion au groupe est en cours. La discussion sera accessible après admission par SimpleX.")
         }
-        Button(
-          onClick = { chatModel.chatId.value = group.id },
-          modifier = Modifier.fillMaxWidth()
-        ) { Text("Ouvrir la discussion") }
       } else {
-        Text("Le groupe associé n'est plus disponible sur cet appareil. Vérifiez votre profil et votre accès avec un responsable.")
+        Text("Le groupe enregistré n’est pas disponible sur ce profil. Retrouvez votre profil de messagerie d’origine. Aucun nouveau groupe ne sera créé.")
       }
-    } else {
-      if (canCreateGroup) {
-        Text("Vous représentez la présidence de l'association. Créez son groupe privé ici : aucun lien d'invitation n'est nécessaire.")
-        Button(
-          onClick = openGroupCreation,
-          enabled = chatModel.chatRunning.value == true,
-          modifier = Modifier.fillMaxWidth()
-        ) { Text("Créer le groupe de l'association") }
+    } else if (invitation != null) {
+      Text(if (joinPending) "Connexion au groupe en attente. Vérifiez votre profil et réessayez si nécessaire." else "Nous retrouvons le groupe de votre association.")
+      Button(onClick = { joinStarted = false; joinPending = false; retry++ }, enabled = chatModel.chatRunning.value == true, modifier = Modifier.fillMaxWidth()) {
+        Text("Rejoindre / retrouver la discussion")
       }
-      if (groups.isNotEmpty()) {
-        Text("Choisissez le groupe privé de votre association parmi ceux que vous avez déjà rejoints :")
-        groups.forEach { candidate ->
-          Button(onClick = {
-            onGroupSelected(candidate.groupInfo.groupId)
-            chatModel.chatId.value = candidate.id
-          }, modifier = Modifier.fillMaxWidth()) {
-            Text("Associer : " + candidate.localDisplayName)
+    } else if (canCreateGroup) {
+      val owned = groups.filter { it.groupInfo.isOwner }
+      if (owned.isNotEmpty()) {
+        Text("Un groupe existe déjà sur ce téléphone. Retrouvez-le plutôt que de le recréer.")
+        owned.forEach { candidate ->
+          Button(onClick = { onGroupSelected(candidate.groupInfo.groupId) }, modifier = Modifier.fillMaxWidth()) {
+            Text("Utiliser : " + candidate.localDisplayName)
           }
         }
       }
-      if (!canCreateGroup) {
-        Text("Vous n'avez pas encore rejoint votre groupe ? Demandez un lien privé aux responsables, puis collez-le ci-dessous.")
-        OutlinedTextField(
-        value = invitation.value,
-        onValueChange = { invitation.value = it.take(16384) },
-        modifier = Modifier.fillMaxWidth(),
-        label = { Text("Lien d'invitation au groupe") },
-        singleLine = true
-      )
-      val validInvitation = VergerGroupPolicy.isGroupInvitation(invitation.value)
+      Text("Si votre association n’a encore aucun groupe, vous pouvez en créer un.")
       Button(onClick = {
-        if (validInvitation) {
-          chatModel.appOpenUrl.value = null to invitation.value.trim()
-          invitation.value = ""
+        creationOpened = true
+        ModalManager.start.showCustomModal { close ->
+          AddGroupView(chatModel, chatModel.currentRemoteHost.value, close = { creationOpened = false; close() },
+            closeAll = { creationOpened = false; ModalManager.start.closeModals() },
+            onGroupCreated = onGroupSelected, associationLogo = associationLogo)
         }
-      }, enabled = validInvitation && chatModel.chatRunning.value == true,
-         modifier = Modifier.fillMaxWidth()) { Text("Rejoindre le groupe privé") }
-      if (invitation.value.isNotBlank() && !validInvitation) {
-        Text("Ce lien ne correspond pas à une invitation de groupe compatible.", color = MaterialTheme.colors.error)
+      }, enabled = !creationOpened && chatModel.chatRunning.value == true, modifier = Modifier.fillMaxWidth()) {
+        Text("Créer le groupe de l'association")
       }
-      }
+    } else {
+      Text("Le groupe de l’association n’est pas encore disponible. La présidence doit enregistrer le groupe existant ou en créer un.")
     }
-    Text(if (canCreateGroup) "La présidence gère les invitations et les rôles du groupe." else "Seules les personnes habilitées peuvent créer un groupe. Demandez une invitation à votre association.")
   }
 }
+
 @Composable
 fun CenterPartOfScreen() {
   val currentChatId = remember { ChatModel.chatId }
