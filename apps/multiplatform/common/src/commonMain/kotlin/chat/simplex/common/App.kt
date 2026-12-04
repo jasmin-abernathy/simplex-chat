@@ -432,6 +432,7 @@ val LocalVergerOtherGroupIds = compositionLocalOf<Set<Long>> { emptySet() }
 val LocalVergerGroupOpened = compositionLocalOf<MutableState<Boolean>?> { null }
 val LocalVergerPreviousGroupId = compositionLocalOf<Long?> { null }
 val LocalVergerCanRecoverExisting = compositionLocalOf { false }
+val LocalVergerGroupRegistryState = compositionLocalOf { "missing" }
 
 /** A group link is fetched only after authorization by the Verger API.
  * Local group identifiers are not shared across devices. Resolve the canonical
@@ -445,6 +446,7 @@ private fun VergerClosedGroupList(groupId: Long?, onGroupSelected: (Long) -> Uni
   val invitation = LocalVergerGroupInvitation.current
   val previousGroupId = LocalVergerPreviousGroupId.current
   val canRecoverExisting = LocalVergerCanRecoverExisting.current
+  val registryState = LocalVergerGroupRegistryState.current
   val associationLogo = LocalVergerAssociationLogo.current
   val opened = LocalVergerGroupOpened.current
   var joinStarted by rememberSaveable(invitation) { mutableStateOf(false) }
@@ -545,7 +547,9 @@ private fun VergerClosedGroupList(groupId: Long?, onGroupSelected: (Long) -> Uni
         Text("Un groupe est réservé sur un autre appareil. Ouvrez la messagerie sur cet appareil pour retrouver le groupe.")
       }
     } else {
-      Text("Le groupe de l’association n’est pas encore disponible. La présidence doit enregistrer le groupe existant ou en créer un.")
+      Text(if (registryState == "reserved")
+        "Le groupe de l’association est réservé. Son rattachement est en attente sur l’appareil qui possède la discussion. Cet écran s’actualise automatiquement."
+        else "Aucun groupe commun n’est encore enregistré. Cet écran s’actualise automatiquement.")
     }
   }
 }
