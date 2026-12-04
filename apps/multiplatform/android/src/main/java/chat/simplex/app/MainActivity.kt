@@ -32,6 +32,7 @@ import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import org.json.JSONObject
 
 class MainActivity: FragmentActivity() {
@@ -98,6 +99,7 @@ class MainActivity: FragmentActivity() {
         }
         val groupPrefs = remember { getSharedPreferences("verger-group", MODE_PRIVATE) }
         val link = remember { mutableStateOf(grant.link) }
+        val registryState = remember { mutableStateOf(grant.registryState) }
         // Keep the 0.4.1 preference key and the original SimpleX database intact.
         // A missing link hash on an upgraded installation is not permission to
         // discard its group or create another one.
@@ -112,36 +114,96 @@ class MainActivity: FragmentActivity() {
         }
         val opened = remember { mutableStateOf(false) }
         var publishError by remember { mutableStateOf<String?>(null) }
+        var publishing by remember { mutableStateOf(false) }
         var retry by remember { mutableStateOf(0) }
         val groupId = boundGroup.value
         val ownerGroup = groupId?.let { chatModel.getGroupChat(it)?.chatInfo as? ChatInfo.Group }
+        // Members arriving before the owner has published the existing invitation
+        // refresh in place. Never reserve or create a group from this polling path.
+        LaunchedEffect(groupId, link.value) {
+          while (groupId == null && link.value == null) {
+            delay(6000)
+            try {
+              val registry = withContext(Dispatchers.IO) { VergerMessagingApi.request(grant.token) }
+              registryState.value = registry.optString("state", "missing")
+              val registered = if (registry.isNull("link")) null else registry.optString("link").takeIf { it.isNotBlank() }
+              if (registered != null && VergerGroupPolicy.isGroupInvitation(registered)) link.value = registered
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { /* Opening chat again re-verifies authorization. */ }
+          }
+        }
         LaunchedEffect(groupId, link.value, ownerGroup?.groupInfo?.isOwner, chatModel.chatRunning.value, retry) {
           if (!(grant.canCreateGroup || grant.canRecoverExisting) || link.value != null || groupId == null ||
               ownerGroup?.groupInfo?.isOwner != true || chatModel.chatRunning.value != true) return@LaunchedEffect
+          suspend fun report(stage: String) {
+            try {
+              withContext(Dispatchers.IO) {
+                VergerMessagingApi.request(grant.token, "POST", "/report", JSONObject().put("device", grant.device).put("stage", stage).put("recoverExisting", grant.canRecoverExisting))
+              }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { /* Diagnostics cannot block actual group recovery. */ }
+          }
+          publishing = true
           try {
-            publishError = null
-            val groupLink = chatModel.controller.apiGetGroupLink(null, groupId)
-              ?: chatModel.controller.apiCreateGroupLink(null, groupId)
-              ?: throw IllegalStateException("Impossible de préparer le lien du groupe existant.")
-            val canonical = listOf(
-              groupLink.connLinkContact.simplexChatUri(short = true),
-              groupLink.connLinkContact.simplexChatUri(short = false)
-            ).firstOrNull { VergerGroupPolicy.isGroupInvitation(it) }
-              ?: throw IllegalStateException("Lien du groupe non reconnu.")
-            withContext(Dispatchers.IO) {
-              VergerMessagingApi.request(grant.token, "PUT", body = JSONObject().put("device", grant.device).put("link", canonical).put("recoverExisting", grant.canRecoverExisting))
-              check(groupPrefs.edit().putString(groupPreferenceKey() + ".linkHash", linkHash(canonical)).commit())
+            report("local_group_found")
+            for (attempt in 1..3) {
+              var stage = "reading_link"
+              try {
+                publishError = null
+                report(stage)
+                var groupLink = chatModel.controller.apiGetGroupLink(null, groupId)
+                if (groupLink == null) {
+                  stage = "creating_link"
+                  report(stage)
+                  groupLink = chatModel.controller.apiCreateGroupLink(null, groupId)
+                }
+                if (groupLink == null) {
+                  stage = "link_unavailable"
+                  throw IllegalStateException("Le lien du groupe existant est momentanément indisponible.")
+                }
+                val canonical = listOf(
+                  groupLink.connLinkContact.simplexChatUri(short = true),
+                  groupLink.connLinkContact.simplexChatUri(short = false)
+                ).firstOrNull { VergerGroupPolicy.isGroupInvitation(it) }
+                if (canonical == null) {
+                  stage = "invalid_link"
+                  throw IllegalStateException("Le format du lien du groupe n’est pas reconnu.")
+                }
+                stage = "publishing"
+                report(stage)
+                withContext(Dispatchers.IO) {
+                  VergerMessagingApi.request(grant.token, "PUT", body = JSONObject().put("device", grant.device).put("link", canonical).put("recoverExisting", grant.canRecoverExisting))
+                  check(groupPrefs.edit().putString(groupPreferenceKey() + ".linkHash", linkHash(canonical)).commit())
+                }
+                registryState.value = "ready"
+                link.value = canonical
+                break
+              } catch (cancelled: CancellationException) {
+                throw cancelled
+              } catch (error: Exception) {
+                val diagnostic = if (stage == "publishing") {
+                  if (error is java.io.IOException) "network_error" else "server_rejected"
+                } else if (stage == "invalid_link") stage else "link_unavailable"
+                report(diagnostic)
+                publishError = when (diagnostic) {
+                  "invalid_link" -> "Le groupe existe, mais le format de son lien n’est pas reconnu."
+                  "server_rejected" -> "Le groupe existe, mais le serveur refuse encore son rattachement."
+                  "network_error" -> "Le groupe existe. Connexion au serveur momentanément indisponible."
+                  else -> "Le groupe existe. Son lien d’accès n’a pas encore pu être préparé."
+                }
+                if (attempt < 3 && diagnostic != "invalid_link" && diagnostic != "server_rejected") delay(3000L * attempt)
+                else break
+              }
             }
-            link.value = canonical
-          } catch (cancelled: CancellationException) {
-            throw cancelled
-          } catch (_: Exception) {
-            publishError = "Le groupe existe sur cet appareil, mais son invitation n’a pas pu être enregistrée. Réessayez sans recréer de groupe."
+          } finally {
+            publishing = false
           }
         }
-        publishError?.let { error ->
-          Text(error, modifier = Modifier.padding(horizontal = 12.dp))
-          TextButton(onClick = { retry++ }) { Text("Réessayer") }
+        if (publishing && link.value == null) {
+          Text("Rattachement du groupe existant à l’association…", modifier = Modifier.padding(horizontal = 12.dp))
+        } else if ((grant.canRecoverExisting || grant.canCreateGroup) && groupId != null && link.value == null) {
+          Text(publishError ?: "Le groupe local doit encore être enregistré pour les autres membres.", modifier = Modifier.padding(horizontal = 12.dp))
+          TextButton(onClick = { retry++ }) { Text("Synchroniser le groupe existant") }
         }
         Box(Modifier.weight(1f)) {
           CompositionLocalProvider(
@@ -150,7 +212,8 @@ class MainActivity: FragmentActivity() {
             LocalVergerOtherGroupIds provides otherGroups,
             LocalVergerGroupOpened provides opened,
             LocalVergerPreviousGroupId provides previousGroup,
-            LocalVergerCanRecoverExisting provides grant.canRecoverExisting
+            LocalVergerCanRecoverExisting provides grant.canRecoverExisting,
+            LocalVergerGroupRegistryState provides registryState.value
           ) {
             AppScreen(
               vergerGroupOnly = true,
@@ -179,7 +242,7 @@ class MainActivity: FragmentActivity() {
     super.onNewIntent(intent)
     val fresh = VergerChatAuthorization.consume()
     if (fresh != null) {
-      VergerChatAuthorization.grant(fresh.organizationId, fresh.canCreateGroup, fresh.accentColor, fresh.logo, fresh.token, fresh.device, fresh.link, fresh.canRecoverExisting)
+      VergerChatAuthorization.grant(fresh.organizationId, fresh.canCreateGroup, fresh.accentColor, fresh.logo, fresh.token, fresh.device, fresh.link, fresh.canRecoverExisting, fresh.registryState)
       recreate()
       return
     }
