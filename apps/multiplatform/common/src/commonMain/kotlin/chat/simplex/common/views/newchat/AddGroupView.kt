@@ -53,6 +53,7 @@ fun AddGroupView(chatModel: ChatModel, rh: RemoteHostInfo?, close: () -> Unit, c
           setGroupMembers(rhId, groupInfo, chatModel)
           closeAll.invoke()
 
+          if (onGroupCreated != null) return@withBGApi
           if (!groupInfo.incognito) {
             ModalManager.end.showModalCloseable(showClose = true) { close ->
               AddGroupMembersView(rhId, groupInfo, creatingGroup = true, chatModel, close)
