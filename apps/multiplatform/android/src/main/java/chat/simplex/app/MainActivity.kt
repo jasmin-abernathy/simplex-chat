@@ -98,10 +98,13 @@ class MainActivity: FragmentActivity() {
         }
         val groupPrefs = remember { getSharedPreferences("verger-group", MODE_PRIVATE) }
         val link = remember { mutableStateOf(grant.link) }
+        // Keep the 0.4.1 preference key and the original SimpleX database intact.
+        // A missing link hash on an upgraded installation is not permission to
+        // discard its group or create another one.
+        val previousGroup = remember { groupPrefs.getLong(groupPreferenceKey(), -1).takeIf { it > 0 } }
         val boundGroup = remember {
-          val existing = groupPrefs.getLong(groupPreferenceKey(), -1).takeIf { it > 0 }
           val verified = grant.link == null || groupPrefs.getString(groupPreferenceKey() + ".linkHash", "") == linkHash(grant.link)
-          mutableStateOf(if (verified) existing else null)
+          mutableStateOf(if (verified) previousGroup else null)
         }
         val otherGroups = remember {
           groupPrefs.all.filterKeys { it.startsWith("groupId.") && it != groupPreferenceKey() }
@@ -113,17 +116,20 @@ class MainActivity: FragmentActivity() {
         val groupId = boundGroup.value
         val ownerGroup = groupId?.let { chatModel.getGroupChat(it)?.chatInfo as? ChatInfo.Group }
         LaunchedEffect(groupId, link.value, ownerGroup?.groupInfo?.isOwner, chatModel.chatRunning.value, retry) {
-          if (!grant.canCreateGroup || link.value != null || groupId == null ||
+          if (!(grant.canCreateGroup || grant.canRecoverExisting) || link.value != null || groupId == null ||
               ownerGroup?.groupInfo?.isOwner != true || chatModel.chatRunning.value != true) return@LaunchedEffect
           try {
             publishError = null
             val groupLink = chatModel.controller.apiGetGroupLink(null, groupId)
               ?: chatModel.controller.apiCreateGroupLink(null, groupId)
               ?: throw IllegalStateException("Impossible de préparer le lien du groupe existant.")
-            val canonical = groupLink.connLinkContact.simplexChatUri(short = false)
-            check(VergerGroupPolicy.isGroupInvitation(canonical)) { "Lien du groupe non reconnu." }
+            val canonical = listOf(
+              groupLink.connLinkContact.simplexChatUri(short = true),
+              groupLink.connLinkContact.simplexChatUri(short = false)
+            ).firstOrNull { VergerGroupPolicy.isGroupInvitation(it) }
+              ?: throw IllegalStateException("Lien du groupe non reconnu.")
             withContext(Dispatchers.IO) {
-              VergerMessagingApi.request(grant.token, "PUT", body = JSONObject().put("device", grant.device).put("link", canonical))
+              VergerMessagingApi.request(grant.token, "PUT", body = JSONObject().put("device", grant.device).put("link", canonical).put("recoverExisting", grant.canRecoverExisting))
               check(groupPrefs.edit().putString(groupPreferenceKey() + ".linkHash", linkHash(canonical)).commit())
             }
             link.value = canonical
@@ -142,7 +148,9 @@ class MainActivity: FragmentActivity() {
             LocalVergerAssociationLogo provides associationLogo,
             LocalVergerGroupInvitation provides link.value,
             LocalVergerOtherGroupIds provides otherGroups,
-            LocalVergerGroupOpened provides opened
+            LocalVergerGroupOpened provides opened,
+            LocalVergerPreviousGroupId provides previousGroup,
+            LocalVergerCanRecoverExisting provides grant.canRecoverExisting
           ) {
             AppScreen(
               vergerGroupOnly = true,
@@ -150,7 +158,9 @@ class MainActivity: FragmentActivity() {
               vergerCanCreateGroup = grant.canCreateGroup && link.value == null,
               vergerAccent = associationAccent,
               onVergerGroupSelected = { selected ->
-                if (selected > 0 && selected !in otherGroups && (boundGroup.value == null || boundGroup.value == selected)) {
+                if (selected > 0 && selected !in otherGroups &&
+                    (previousGroup == null || previousGroup == selected) &&
+                    (boundGroup.value == null || boundGroup.value == selected)) {
                   val edit = groupPrefs.edit().putLong(groupPreferenceKey(), selected)
                   link.value?.let { edit.putString(groupPreferenceKey() + ".linkHash", linkHash(it)) }
                   if (edit.commit()) boundGroup.value = selected
@@ -169,7 +179,7 @@ class MainActivity: FragmentActivity() {
     super.onNewIntent(intent)
     val fresh = VergerChatAuthorization.consume()
     if (fresh != null) {
-      VergerChatAuthorization.grant(fresh.organizationId, fresh.canCreateGroup, fresh.accentColor, fresh.logo, fresh.token, fresh.device, fresh.link)
+      VergerChatAuthorization.grant(fresh.organizationId, fresh.canCreateGroup, fresh.accentColor, fresh.logo, fresh.token, fresh.device, fresh.link, fresh.canRecoverExisting)
       recreate()
       return
     }
