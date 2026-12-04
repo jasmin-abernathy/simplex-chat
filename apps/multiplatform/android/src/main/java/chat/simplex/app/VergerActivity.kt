@@ -21,6 +21,8 @@ import android.net.Uri
 import java.net.HttpURLConnection
 import java.net.URL
 import org.json.JSONObject
+import java.util.UUID
+import chat.simplex.common.VergerGroupPolicy
 import android.os.Bundle
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
@@ -209,11 +211,23 @@ class VergerActivity : FragmentActivity() {
           throw IllegalStateException("Ce compte n'est pas autorisé pour cette association")
         }
         val logo = groupLogo(json.optJSONObject("organization")?.optString("logoDataUrl").orEmpty())
+        val device = preferences.getString("messaging-device-id", null) ?: synchronized(preferences) {
+          preferences.getString("messaging-device-id", null) ?: UUID.randomUUID().toString().also {
+            check(preferences.edit().putString("messaging-device-id", it).commit())
+          }
+        }
+        var registry = VergerMessagingApi.request(token)
+        if (role == "administrator" && registry.optString("state") != "ready") {
+          registry = VergerMessagingApi.request(token, "POST", "/reserve", JSONObject().put("device", device))
+        }
+        val link = if (registry.isNull("link")) null else registry.optString("link").takeIf { it.isNotBlank() }
+        if (link != null && !VergerGroupPolicy.isGroupInvitation(link)) throw IllegalStateException("Invitation de groupe invalide.")
+        val canCreate = role == "administrator" && registry.optBoolean("canCreate") && link == null
         runOnUiThread {
           if (!isFinishing && !isDestroyed) {
             VergerChatAuthorization.grant(
-              organizationId, role == "administrator",
-              accentColor.takeIf { Regex("^#[0-9a-fA-F]{6}$").matches(it) }, logo
+              organizationId, canCreate,
+              accentColor.takeIf { Regex("^#[0-9a-fA-F]{6}$").matches(it) }, logo, token, device, link
             )
             // Keep VergerActivity and its WebView (including its in-memory session) on the back stack.
             startActivity(Intent(this, MainActivity::class.java))
