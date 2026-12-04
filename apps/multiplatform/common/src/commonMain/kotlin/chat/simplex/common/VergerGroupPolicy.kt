@@ -14,6 +14,15 @@ object VergerGroupPolicy {
   fun mayCreateNewGroup(authorized: Boolean, previousGroupId: Long?, ownerGroupCount: Int): Boolean =
     authorized && previousGroupId == null && ownerGroupCount == 0
 
+  // A prepared discussion is a real, persistent local group, even before its
+  // membership is active. Only bind groups resolved from the canonical invitation.
+  fun mayBindGroup(id: Long, previousId: Long?, otherIds: Set<Long>, currentOrPending: Boolean, prepared: Boolean): Boolean =
+    id > 0 && id !in otherIds && (previousId == null || previousId == id) && (currentOrPending || prepared)
+
+  // Once SimpleX has started the connection, poll for admission instead of
+  // submitting duplicate join requests.
+  fun maySendPreparedJoin(prepared: Boolean, started: Boolean): Boolean = prepared && !started
+
   fun isGroupInvitation(value: String?): Boolean = try {
     val raw = value ?: ""
     if (raw.isEmpty() || raw.length > 16384 || raw.any { it.isWhitespace() || it.code < 0x20 }) false
