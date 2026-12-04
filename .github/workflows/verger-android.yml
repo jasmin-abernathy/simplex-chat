@@ -1,6 +1,7 @@
 name: Verger Associations Android
 on:
   push:
+    branches: ['build/verger-build-*-v*']
     tags: ['verger-build-*-v*']
   workflow_dispatch:
     inputs:
@@ -37,14 +38,15 @@ jobs:
         env:
           VERSION_CODE: ${{ inputs.version_code }}
           VERSION_NAME: ${{ inputs.version_name }}
-          WEB_COMMIT: ${{ inputs.web_commit || 'f7a2c6024f1376218d21581019aa4c7ae539b477' }}
+          WEB_COMMIT: ${{ inputs.web_commit || 'b589738c1933b0a092c33ab2020bd2daf4788c53' }}
           VERGER_KEYSTORE: ${{ secrets.VERGER_ANDROID_KEYSTORE_BASE64 }}
           VERGER_KEYSTORE_PASSWORD: ${{ secrets.VERGER_ANDROID_KEYSTORE_PASSWORD }}
         run: |
           test -n "$VERGER_KEYSTORE"
           test -n "$VERGER_KEYSTORE_PASSWORD"
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            [[ "$GITHUB_REF_NAME" =~ ^verger-build-([1-9][0-9]{0,9})-v([0-9]+\.[0-9]+\.[0-9]+)$ ]] || exit 1
+            build_ref="${GITHUB_REF_NAME#build/}"
+            [[ "$build_ref" =~ ^verger-build-([1-9][0-9]{0,9})-v([0-9]+\.[0-9]+\.[0-9]+)$ ]] || exit 1
             VERSION_CODE="${BASH_REMATCH[1]}"
             VERSION_NAME="${BASH_REMATCH[2]}"
           fi
@@ -85,14 +87,17 @@ jobs:
           mkdir -p ../../../apps/multiplatform/android/src/main/assets/verger
           cp -R dist/. ../../../apps/multiplatform/android/src/main/assets/verger/
           cp ../../LICENSE ../../../apps/multiplatform/android/src/main/assets/verger/LICENSE.txt
+      - name: Test server API before compiling
+        working-directory: verger-source/services/verger-sync
+        run: |
+          npm ci --ignore-scripts
+          npm run check
       - uses: actions/download-artifact@v4
         with:
-          name: vault-test-native-core
-          run-id: ${{ inputs.native_run || '40937013106' }}
+          name: verger-associations-android
+          run-id: '45014173939'
           github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/core
-      - name: Install verified source-built native libraries
-        run: bash scripts/ci/android/install-core.sh "$RUNNER_TEMP/core/android-core.tar.gz"
+          path: ${{ runner.temp }}/previous
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -101,6 +106,21 @@ jobs:
       - name: Android SDK
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;23.1.7779620' 'cmake;3.22.1'
+      - name: Verify previous APK and restore its unchanged native core
+        run: |
+          sdk="$ANDROID_HOME/build-tools/35.0.0"
+          old="$RUNNER_TEMP/previous/verger-associations.apk"
+          "$sdk/apksigner" verify --print-certs "$old" > "$RUNNER_TEMP/previous-cert"
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 576bade0855679ecde0324ef0073ea5428ea9910e6e3cdb999ff030f07fec0ec' "$RUNNER_TEMP/previous-cert"
+          "$sdk/aapt" dump badging "$old" | grep -F "package: name='chat.simplex.app.verger' versionCode='3' versionName='0.4.1'"
+          git diff --exit-code 870ae78a12492806ce02cf630e2af4ab0b7102a0 HEAD -- src cabal.project simplex-chat.cabal flake.nix flake.lock apps/multiplatform/common/src/commonMain/cpp/android
+          libs=apps/multiplatform/common/src/commonMain/cpp/android/libs/arm64-v8a
+          mkdir -p "$libs"
+          for lib in libsimplex.so libsupport.so; do
+            unzip -p "$old" "lib/arm64-v8a/$lib" > "$libs/$lib"
+            test -s "$libs/$lib"
+            readelf -h "$libs/$lib"
+          done
       - name: Build and test
         working-directory: apps/multiplatform
         env:
@@ -111,6 +131,7 @@ jobs:
           ./gradlew --no-daemon --max-workers=1 -Dorg.gradle.jvmargs="-Xmx5g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" -Pkotlin.compiler.execution.strategy=in-process -Pandroid.injected.build.abi=arm64-v8a -Pandroid.injected.testOnly=false "-PvergerVersionCode=$VERSION_CODE" "-PvergerVersionName=$VERSION_NAME" :common:desktopTest :android:testFossDebugUnitTest :android:assembleFossDebug
       - name: Sign and verify APK
         env:
+          VERSION_CODE: ${{ steps.version.outputs.code }}
           VERGER_KEYSTORE: ${{ secrets.VERGER_ANDROID_KEYSTORE_BASE64 }}
           VERGER_KEYSTORE_PASSWORD: ${{ secrets.VERGER_ANDROID_KEYSTORE_PASSWORD }}
         run: |
@@ -123,9 +144,11 @@ jobs:
           sdk="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p deliverable
           "$sdk/apksigner" sign --ks "$store" --ks-key-alias verger --ks-pass env:VERGER_KEYSTORE_PASSWORD --out deliverable/verger-associations.apk apps/multiplatform/android/build/intermediates/apk/foss/debug/android-foss-arm64-v8a-debug.apk
-          "$sdk/apksigner" verify --verbose --print-certs deliverable/verger-associations.apk
+          "$sdk/apksigner" verify --verbose --print-certs deliverable/verger-associations.apk | tee "$RUNNER_TEMP/new-cert"
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 576bade0855679ecde0324ef0073ea5428ea9910e6e3cdb999ff030f07fec0ec' "$RUNNER_TEMP/new-cert"
+          (( VERSION_CODE > 3 ))
           "$sdk/aapt" dump badging deliverable/verger-associations.apk > "$RUNNER_TEMP/badging"
-          grep -F "package: name='chat.simplex.app.verger'" "$RUNNER_TEMP/badging"
+          grep -F "package: name='chat.simplex.app.verger' versionCode='$VERSION_CODE'" "$RUNNER_TEMP/badging"
           grep -F "launchable-activity: name='chat.simplex.app.VergerActivity'" "$RUNNER_TEMP/badging"
           if grep -F 'application-debuggable' "$RUNNER_TEMP/badging"; then exit 1; fi
           "$sdk/aapt" dump xmltree deliverable/verger-associations.apk AndroidManifest.xml > "$RUNNER_TEMP/apk-manifest"
