@@ -8,12 +8,12 @@ import android.os.SystemClock
  * Never persisted, never accepts role flags from external Intents.
  */
 object VergerChatAuthorization {
-  data class Grant(val organizationId: String, val canCreateGroup: Boolean, val accentColor: String?, val logo: String?, val token: String, val device: String, val link: String?, val canRecoverExisting: Boolean = false)
+  data class Grant(val organizationId: String, val canCreateGroup: Boolean, val accentColor: String?, val logo: String?, val token: String, val device: String, val link: String?, val canRecoverExisting: Boolean = false, val registryState: String = "missing")
   private var pending: Pair<Grant, Long>? = null
 
   @Synchronized
-  fun grant(organizationId: String, canCreateGroup: Boolean, accentColor: String?, logo: String?, token: String, device: String, link: String?, canRecoverExisting: Boolean = false) {
-    pending = Grant(organizationId, canCreateGroup, accentColor, logo, token, device, link, canRecoverExisting) to SystemClock.elapsedRealtime()
+  fun grant(organizationId: String, canCreateGroup: Boolean, accentColor: String?, logo: String?, token: String, device: String, link: String?, canRecoverExisting: Boolean = false, registryState: String = "missing") {
+    pending = Grant(organizationId, canCreateGroup, accentColor, logo, token, device, link, canRecoverExisting, registryState) to SystemClock.elapsedRealtime()
   }
 
   @Synchronized
