@@ -10,6 +10,10 @@ import kotlinx.serialization.json.contentOrNull
 /** Validates group invitation links, not member authorization.
  * Group membership and invitation rights remain enforced by SimpleX. */
 object VergerGroupPolicy {
+  // A stored binding or recoverable owner group is evidence of an existing discussion.
+  fun mayCreateNewGroup(authorized: Boolean, previousGroupId: Long?, ownerGroupCount: Int): Boolean =
+    authorized && previousGroupId == null && ownerGroupCount == 0
+
   fun isGroupInvitation(value: String?): Boolean = try {
     val raw = value ?: ""
     if (raw.isEmpty() || raw.length > 16384 || raw.any { it.isWhitespace() || it.code < 0x20 }) false
