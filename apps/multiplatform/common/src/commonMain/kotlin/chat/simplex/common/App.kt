@@ -529,7 +529,7 @@ private fun VergerClosedGroupList(groupId: Long?, onGroupSelected: (Long) -> Uni
         // can be recovered. The selection above preserves its history.
       } else if (previousGroupId != null) {
         Text("Votre groupe existant est enregistré. Retrouvez son profil de messagerie. Aucun nouveau groupe ne sera créé.")
-      } else if (canCreateGroup) {
+      } else if (VergerGroupPolicy.mayCreateNewGroup(canCreateGroup, previousGroupId, owned.size)) {
         Text("Si votre association n’a encore aucun groupe, vous pouvez en créer un.")
         Button(onClick = {
           creationOpened = true
