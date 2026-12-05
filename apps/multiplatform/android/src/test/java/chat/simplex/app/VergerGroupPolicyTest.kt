@@ -5,6 +5,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VergerGroupPolicyTest {
+  @Test fun unreadBadgeIsScopedToVerifiedGroupAndClearsWhenRead() {
+    val association = VergerUnreadBadge.linkHash("https://simplex.chat/g#association")
+    val other = VergerUnreadBadge.linkHash("https://simplex.chat/g#other")
+    assertEquals(7, VergerUnreadBadge.count(association, association, true, 7))
+    assertEquals(0, VergerUnreadBadge.count(association, association, true, 0))
+    assertEquals(0, VergerUnreadBadge.count(association, association, true, -1))
+    assertEquals(0, VergerUnreadBadge.count(association, other, true, 7))
+    assertEquals(0, VergerUnreadBadge.count(null, association, true, 7))
+    assertEquals(0, VergerUnreadBadge.count(null, null, true, 7))
+    assertEquals(0, VergerUnreadBadge.count(association, association, false, 7))
+    assertEquals("", VergerUnreadBadge.label(0))
+    assertEquals("1", VergerUnreadBadge.label(1))
+    assertEquals("99", VergerUnreadBadge.label(99))
+    assertEquals("99+", VergerUnreadBadge.label(100))
+  }
+
   @Test fun updateKeepsOriginalGroupInsteadOfCreatingAnother() {
     assertFalse(VergerGroupPolicy.mayCreateNewGroup(true, 42L, 0))
     assertFalse(VergerGroupPolicy.mayCreateNewGroup(true, null, 1))
