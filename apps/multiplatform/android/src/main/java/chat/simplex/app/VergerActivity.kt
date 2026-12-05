@@ -46,6 +46,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.FragmentActivity
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import java.io.ByteArrayInputStream
@@ -163,6 +165,35 @@ class VergerActivity : FragmentActivity() {
       settings.javaScriptCanOpenWindowsAutomatically = false
       settings.setSupportMultipleWindows(false)
       addJavascriptInterface(NavigationBridge(), "VergerNative")
+      // Unlike a global JavascriptInterface, this channel is restricted to the
+      // bundled origin and explicitly rejects subframes. No old-WebView fallback
+      // that exposes a saved credential to arbitrary documents.
+      if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+        val sessionStore = VergerRememberedSession(this@VergerActivity)
+        WebViewCompat.addWebMessageListener(this, "VergerSessionStore",
+          setOf("https://appassets.androidplatform.net")) { view, message, origin, isMainFrame, reply ->
+          if (!isMainFrame || origin.scheme != "https" || origin.host != "appassets.androidplatform.net" ||
+              origin.port !in setOf(-1, 443) || !VergerWebPolicy.isDocument(view.url)) return@addWebMessageListener
+          val raw = message.data ?: return@addWebMessageListener
+          if (raw.length > 1024) return@addWebMessageListener
+          val request = runCatching { JSONObject(raw) }.getOrNull() ?: return@addWebMessageListener
+          val id = request.optString("id")
+          if (!Regex("^[0-9]{1,16}$").matches(id)) return@addWebMessageListener
+          val result = JSONObject().put("id", id)
+          try {
+            when (request.optString("operation")) {
+              "read" -> result.put("ok", true).put("token", sessionStore.read()?.token.orEmpty())
+              "save" -> result.put("ok", sessionStore.save(
+                RememberedSession(request.optString("token"), request.optLong("expiry", 0L))))
+              "clear" -> result.put("ok", sessionStore.clear())
+              else -> result.put("ok", false)
+            }
+          } catch (_: Exception) {
+            result.put("ok", false)
+          }
+          reply.postMessage(result.toString())
+        }
+      }
       webChromeClient = object : WebChromeClient() {
         override fun onShowFileChooser(webView: WebView?, filePathCallback: ValueCallback<Array<Uri>>?, fileChooserParams: FileChooserParams?): Boolean {
           if (!VergerWebPolicy.isDocument(this@VergerActivity.webView.url)) {

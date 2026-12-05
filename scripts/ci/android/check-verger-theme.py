@@ -125,3 +125,15 @@ assert 'chat?.chatStats?.unreadCount' in bridge
 assert 'unreadHandler.removeCallbacks(unreadTick)' in bridge
 assert 'resetUnreadAuthorization()' in bridge
 print('Verger: unread badge uses the canonical group and clears when the session changes: OK')
+
+# Remembered sessions stay inside the packaged main frame and Android Keystore.
+assert 'WebViewFeature.WEB_MESSAGE_LISTENER' in bridge
+assert 'WebViewCompat.addWebMessageListener(this, "VergerSessionStore"' in bridge
+assert '!isMainFrame || origin.scheme != "https"' in bridge
+assert 'VergerWebPolicy.isDocument(view.url)' in bridge
+remembered_session = (root / "apps/multiplatform/android/src/main/java/chat/simplex/app/VergerRememberedSession.kt").read_text(encoding="utf-8")
+assert 'context.noBackupFilesDir' in remembered_session
+assert 'AES/GCM/NoPadding' in remembered_session
+assert 'AndroidKeyStore' in remembered_session
+assert 'ks.deleteEntry(alias)' in remembered_session
+print('Verger: opt-in session storage is encrypted and origin-restricted: OK')
