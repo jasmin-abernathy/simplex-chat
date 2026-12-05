@@ -264,7 +264,7 @@ class VergerActivity : FragmentActivity() {
     unreadBadge.text = VergerUnreadBadge.label(count)
     unreadBadge.visibility = if (count > 0) View.VISIBLE else View.GONE
     chatButton.contentDescription = if (count > 0)
-      "Messagerie de l’association, " + if (count == 1) "1 message non lu" else "$count messages non lus"
+      "Messagerie de l’association, " + (if (count == 1) "1 message non lu" else "$count messages non lus")
     else "Messagerie de l’association"
     val inset = dp(if (count > 0) 48 else 12)
     chatButton.setPaddingRelative(inset, chatButton.paddingTop, inset, chatButton.paddingBottom)
@@ -309,7 +309,7 @@ class VergerActivity : FragmentActivity() {
     }
     val chat = ChatModel.getGroupChat(id)
     val info = (chat?.chatInfo as? ChatInfo.Group)?.groupInfo
-    val active = info?.membership?.memberCurrent == true && info.membership.memberActive
+    val active = info != null && info.membership.memberCurrent && info.membership.memberActive
     showUnreadCount(VergerUnreadBadge.count(expectedHash, storedHash, active, chat?.chatStats?.unreadCount ?: 0))
   }
 
