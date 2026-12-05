@@ -90,6 +90,24 @@ assert 'VergerGroupPolicy.maySendPreparedJoin(prepared != null, prepared?.connLi
 assert 'val group = allGroups.firstOrNull' in group_view
 assert 'group.groupInfo.membership.memberPending' in group_view
 assert 'group.groupInfo.membership.memberCurrent && group.groupInfo.membership.memberActive' in group_view
+# Both automatic and manual entry must load the stored conversation through
+# the normal SimpleX path; a direct chatId assignment bypasses message loading.
+closed_group_view = group_view.split('private fun VergerClosedGroupList(', 1)[1]
+assert 'openGroupChat(null, groupId)' in closed_group_view
+assert 'chatModel.chatId.value = group.id' not in closed_group_view
+assert re.search(r'LaunchedEffect\(groupId, userId, canOpenHistory, chatModel\.chatRunning\.value, historyAttempt\)', closed_group_view)
+assert 'historyAttempt++' in closed_group_view
+assert 'if (chatModel.chatId.value == group.id)' in closed_group_view
+assert 'enabled = !openingHistory && chatModel.chatRunning.value == true' in closed_group_view
+# Check the actual upstream loader chain rather than assuming openGroupChat
+# means loading messages.
+nav = (root / "apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListNavLinkView.kt").read_text(encoding="utf-8")
+loader = (root / "apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatItemsLoader.kt").read_text(encoding="utf-8")
+assert 'openGroupChat(rhId: Long?, groupId: Long) = openChat(secondaryChatsCtx = null, rhId, ChatType.Group, groupId)' in nav
+assert 'ChatPagination.Initial(ChatPagination.INITIAL_COUNT)' in nav
+assert 'controller.apiGetChat(' in loader
+assert 'chatsCtx.chatItems.replaceAll(chat.chatItems)' in loader
+print('Verger: authorized group opening loads the local message history through SimpleX: OK')
 assert 'groupId.' in main_activity
 print('Verger: chat navigation retains activity; server role authorizes president group creation: OK')
 

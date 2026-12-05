@@ -459,6 +459,9 @@ private fun VergerClosedGroupList(groupId: Long?, onGroupSelected: (Long) -> Uni
   var sendingJoin by remember { mutableStateOf(false) }
   var preparedAttempt by rememberSaveable(invitation, userId, groupId) { mutableStateOf(-1) }
   var creationOpened by remember { mutableStateOf(false) }
+  var historyAttempt by remember(groupId, userId) { mutableStateOf(0) }
+  var openingHistory by remember(groupId, userId) { mutableStateOf(false) }
+  var historyError by remember(groupId, userId) { mutableStateOf<String?>(null) }
 
   fun canBind(info: GroupInfo): Boolean =
     VergerGroupPolicy.mayBindGroup(info.groupId, previousGroupId, otherIds, info.membership.memberCurrentOrPending, info.preparedGroup != null)
@@ -604,10 +607,30 @@ private fun VergerClosedGroupList(groupId: Long?, onGroupSelected: (Long) -> Uni
     }
   }
 
-  LaunchedEffect(group?.groupInfo?.groupId, group?.groupInfo?.membership?.memberCurrent, group?.groupInfo?.membership?.memberActive) {
-    if (group != null && group.groupInfo.membership.memberCurrent && group.groupInfo.membership.memberActive && opened?.value == false) {
-      opened.value = true
-      chatModel.chatId.value = group.id
+  val canOpenHistory = group != null && group.groupInfo.membership.memberCurrent && group.groupInfo.membership.memberActive
+  LaunchedEffect(groupId, userId, canOpenHistory, chatModel.chatRunning.value, historyAttempt) {
+    if (groupId == null || group == null || !canOpenHistory || userId == null ||
+        chatModel.chatRunning.value != true || opened?.value == true) return@LaunchedEffect
+    openingHistory = true
+    historyError = null
+    try {
+      // Use SimpleX's normal group-opening path: it reads the local encrypted
+      // database, loads initial messages and pagination/unread state, then
+      // selects the chat. Setting chatId alone only opens an empty screen.
+      chatModel.secondaryChatsContext.value = null
+      chatModel.openAroundItemId.value = null
+      openGroupChat(null, groupId)
+      if (chatModel.chatId.value == group.id) {
+        opened?.value = true
+      } else {
+        historyError = "Impossible de charger la discussion. Réessayez."
+      }
+    } catch (cancelled: CancellationException) {
+      throw cancelled
+    } catch (_: Exception) {
+      historyError = "Impossible de charger la discussion. Réessayez."
+    } finally {
+      openingHistory = false
     }
   }
   Column(
@@ -619,9 +642,13 @@ private fun VergerClosedGroupList(groupId: Long?, onGroupSelected: (Long) -> Uni
     if (groupId != null) {
       if (group != null) {
         Text("Groupe associé : " + group.localDisplayName)
-        if (group.groupInfo.membership.memberCurrent && group.groupInfo.membership.memberActive) {
-          Button(onClick = { opened?.value = true; chatModel.chatId.value = group.id }, modifier = Modifier.fillMaxWidth()) {
-            Text("Ouvrir la discussion")
+        if (canOpenHistory) {
+          historyError?.let { Text(it, color = MaterialTheme.colors.error) }
+          Button(onClick = {
+            opened?.value = false
+            historyAttempt++
+          }, enabled = !openingHistory && chatModel.chatRunning.value == true, modifier = Modifier.fillMaxWidth()) {
+            Text(if (openingHistory) "Chargement de la discussion…" else "Ouvrir la discussion")
           }
         } else if (group.groupInfo.membership.memberPending) {
           Text("Votre demande est parvenue au groupe. Un responsable doit valider votre admission dans la messagerie.")
