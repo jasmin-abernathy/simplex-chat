@@ -521,6 +521,8 @@ class VergerActivity : FragmentActivity() {
   override fun onResume() {
     super.onResume()
     if (::webView.isInitialized) webView.onResume()
+    // The discussion is not visible while the association tools are in front.
+    ChatModel.chatId.value = null
     unreadResumed = true
     unreadHandler.removeCallbacks(unreadTick)
     unreadHandler.post(unreadTick)
