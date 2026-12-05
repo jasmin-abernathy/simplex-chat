@@ -98,3 +98,12 @@ assert 'vergerPalette(theme.colors.isLight, LocalVergerAccent.current)' in code
 assert 'vergerAccent = associationAccent' in main_activity
 assert 'fun openChat(token: String, organizationId: String, accentColor: String)' in bridge
 print('Verger: association accent reaches native chat, including nested conversation themes: OK')
+
+# The unread indicator is read-only and scoped to the authorized group.
+assert 'fun setUnreadContext(token: String, organizationId: String)' in bridge
+assert 'VergerWebPolicy.isDocument(webView.url)' in bridge
+assert 'VergerUnreadBadge.matches(expectedHash, storedHash)' in bridge
+assert 'chat?.chatStats?.unreadCount' in bridge
+assert 'unreadHandler.removeCallbacks(unreadTick)' in bridge
+assert 'resetUnreadAuthorization()' in bridge
+print('Verger: unread badge uses the canonical group and clears when the session changes: OK')
