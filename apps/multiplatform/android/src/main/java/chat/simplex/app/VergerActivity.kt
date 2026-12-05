@@ -12,6 +12,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.util.Base64
 import androidx.activity.OnBackPressedCallback
 import androidx.compose.ui.graphics.asImageBitmap
@@ -21,7 +22,14 @@ import android.net.Uri
 import java.net.HttpURLConnection
 import java.net.URL
 import org.json.JSONObject
+import java.util.UUID
+import chat.simplex.common.VergerGroupPolicy
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.Gravity
+import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -30,19 +38,45 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.TextView
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.FragmentActivity
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import java.io.ByteArrayInputStream
+import java.security.MessageDigest
+import chat.simplex.common.model.ChatModel
+import chat.simplex.common.model.ChatInfo
 
 /** Business tools and SimpleX share one application, process and task. */
 class VergerActivity : FragmentActivity() {
   private lateinit var webView: WebView
+  private lateinit var chatButton: Button
+  private lateinit var unreadBadge: TextView
+  private data class UnreadContext(val token: String, val organizationId: String)
+  private var unreadContext: UnreadContext? = null
+  private var unreadAuthorizedHash: String? = null
+  private var unreadEpoch = 0L
+  private var unreadVerifying = false
+  private var unreadNextCheck = 0L
+  private var unreadResumed = false
+  private var lastUnreadCount = -1
+  private val unreadHandler = Handler(Looper.getMainLooper())
+  private val unreadTick = object : Runnable {
+    override fun run() {
+      if (!unreadResumed || isFinishing || isDestroyed) return
+      refreshUnreadIndicator()
+      unreadHandler.postDelayed(this, 1000L)
+    }
+  }
+  private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
   private val preferences by lazy { getSharedPreferences("verger-web", MODE_PRIVATE) }
   private var uploadCallback: ValueCallback<Array<Uri>>? = null
   private var pendingSave: ByteArray? = null
@@ -79,7 +113,7 @@ class VergerActivity : FragmentActivity() {
       view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
       insets
     }
-    val chatButton = Button(this).apply {
+    chatButton = Button(this).apply {
       text = "Messagerie de l’association"
       isAllCaps = false
       setTextColor(Color.WHITE)
@@ -94,7 +128,30 @@ class VergerActivity : FragmentActivity() {
         }
       }
     }
-    layout.addView(chatButton, LinearLayout.LayoutParams(-1, -2))
+    unreadBadge = TextView(this).apply {
+      setTextColor(Color.WHITE)
+      textSize = 12f
+      gravity = Gravity.CENTER
+      setTypeface(typeface, android.graphics.Typeface.BOLD)
+      minWidth = dp(24)
+      minHeight = dp(24)
+      setPadding(dp(6), dp(2), dp(6), dp(2))
+      background = GradientDrawable().apply {
+        setColor(Color.rgb(173, 36, 54))
+        cornerRadius = dp(20).toFloat()
+      }
+      visibility = View.GONE
+      isClickable = false
+      isFocusable = false
+      importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    val chatHeader = FrameLayout(this).apply {
+      addView(chatButton, FrameLayout.LayoutParams(-1, -2))
+      addView(unreadBadge, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL).apply {
+        marginEnd = dp(12)
+      })
+    }
+    layout.addView(chatHeader, LinearLayout.LayoutParams(-1, -2))
     val loader = WebViewAssetLoader.Builder()
       .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
       .build()
@@ -108,6 +165,35 @@ class VergerActivity : FragmentActivity() {
       settings.javaScriptCanOpenWindowsAutomatically = false
       settings.setSupportMultipleWindows(false)
       addJavascriptInterface(NavigationBridge(), "VergerNative")
+      // Unlike a global JavascriptInterface, this channel is restricted to the
+      // bundled origin and explicitly rejects subframes. No old-WebView fallback
+      // that exposes a saved credential to arbitrary documents.
+      if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+        val sessionStore = VergerRememberedSession(this@VergerActivity)
+        WebViewCompat.addWebMessageListener(this, "VergerSessionStore",
+          setOf("https://appassets.androidplatform.net")) { view, message, origin, isMainFrame, reply ->
+          if (!isMainFrame || origin.scheme != "https" || origin.host != "appassets.androidplatform.net" ||
+              origin.port !in setOf(-1, 443) || !VergerWebPolicy.isDocument(view.url)) return@addWebMessageListener
+          val raw = message.data ?: return@addWebMessageListener
+          if (raw.length > 1024) return@addWebMessageListener
+          val request = runCatching { JSONObject(raw) }.getOrNull() ?: return@addWebMessageListener
+          val id = request.optString("id")
+          if (!Regex("^[0-9]{1,16}$").matches(id)) return@addWebMessageListener
+          val result = JSONObject().put("id", id)
+          try {
+            when (request.optString("operation")) {
+              "read" -> result.put("ok", true).put("token", sessionStore.read()?.token.orEmpty())
+              "save" -> result.put("ok", sessionStore.save(
+                RememberedSession(request.optString("token"), request.optLong("expiry", 0L))))
+              "clear" -> result.put("ok", sessionStore.clear())
+              else -> result.put("ok", false)
+            }
+          } catch (_: Exception) {
+            result.put("ok", false)
+          }
+          reply.postMessage(result.toString())
+        }
+      }
       webChromeClient = object : WebChromeClient() {
         override fun onShowFileChooser(webView: WebView?, filePathCallback: ValueCallback<Array<Uri>>?, fileChooserParams: FileChooserParams?): Boolean {
           if (!VergerWebPolicy.isDocument(this@VergerActivity.webView.url)) {
@@ -157,6 +243,11 @@ class VergerActivity : FragmentActivity() {
           return null
         }
 
+        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+          // A new document must establish its own active session.
+          setUnreadContextInternal("", "")
+        }
+
         override fun onPageFinished(view: WebView, url: String) {
           if (VergerWebPolicy.isDocument(url)) preferences.edit().putString("document", url).apply()
         }
@@ -178,6 +269,101 @@ class VergerActivity : FragmentActivity() {
     val saved = preferences.getString("document", null)
     webView.loadUrl(if (VergerWebPolicy.isDocument(saved)) saved!! else VergerWebPolicy.HOME)
     VergerUpdates.check(this)
+  }
+
+  private fun setUnreadContextInternal(token: String, organizationId: String) {
+    val context = if (Regex("^[A-Za-z0-9_-]{30,180}$").matches(token) &&
+      Regex("^[0-9a-fA-F-]{36}$").matches(organizationId)) UnreadContext(token, organizationId) else null
+    if (context == unreadContext) return
+    unreadContext = context
+    resetUnreadAuthorization()
+    if (unreadResumed) refreshUnreadIndicator()
+  }
+
+  private fun resetUnreadAuthorization() {
+    unreadEpoch++
+    unreadAuthorizedHash = null
+    unreadVerifying = false
+    unreadNextCheck = 0
+    lastUnreadCount = -1
+    showUnreadCount(0)
+  }
+
+  private fun showUnreadCount(count: Int) {
+    if (!::unreadBadge.isInitialized || !::chatButton.isInitialized || count == lastUnreadCount) return
+    lastUnreadCount = count
+    unreadBadge.text = VergerUnreadBadge.label(count)
+    unreadBadge.visibility = if (count > 0) View.VISIBLE else View.GONE
+    chatButton.contentDescription = if (count > 0)
+      "Messagerie de l’association, " + (if (count == 1) "1 message non lu" else "$count messages non lus")
+    else "Messagerie de l’association"
+    val inset = dp(if (count > 0) 48 else 12)
+    chatButton.setPaddingRelative(inset, chatButton.paddingTop, inset, chatButton.paddingBottom)
+    val context = unreadContext
+    if (context != null && ::webView.isInitialized && VergerWebPolicy.isDocument(webView.url)) {
+      webView.evaluateJavascript("window.VergerUnreadCount && window.VergerUnreadCount(" +
+        JSONObject.quote(context.organizationId) + "," + count + ");", null)
+    }
+  }
+
+  private fun refreshUnreadIndicator() {
+    val context = unreadContext
+    if (!unreadResumed || context == null || !::webView.isInitialized || !VergerWebPolicy.isDocument(webView.url)) {
+      showUnreadCount(0)
+      return
+    }
+    if (!unreadVerifying && SystemClock.elapsedRealtime() >= unreadNextCheck) {
+      unreadVerifying = true
+      val epoch = unreadEpoch
+      Thread {
+        // Read-only authorization: never reserve a group just to show a badge.
+        val hash = runCatching { authorizedUnreadHash(context) }.getOrNull()
+        runOnUiThread {
+          if (isFinishing || isDestroyed || !unreadResumed || epoch != unreadEpoch || context != unreadContext) return@runOnUiThread
+          unreadAuthorizedHash = hash
+          unreadVerifying = false
+          unreadNextCheck = SystemClock.elapsedRealtime() + if (hash == null) 15000L else 60000L
+          refreshUnreadIndicator()
+        }
+      }.start()
+    }
+    // Read the engine's actual per-chat unread count, on the main thread.
+    // The verified canonical link hash prevents another association's count leaking.
+    val groupPrefs = getSharedPreferences("verger-group", MODE_PRIVATE)
+    val key = "groupId." + context.organizationId
+    val id = groupPrefs.getLong(key, -1L)
+    val expectedHash = unreadAuthorizedHash
+    val storedHash = groupPrefs.getString(key + ".linkHash", null)
+    if (id <= 0 || !VergerUnreadBadge.matches(expectedHash, storedHash) || ChatModel.currentUser.value == null) {
+      showUnreadCount(0)
+      return
+    }
+    val chat = ChatModel.getGroupChat(id)
+    val info = (chat?.chatInfo as? ChatInfo.Group)?.groupInfo
+    val active = info != null && info.membership.memberCurrent && info.membership.memberActive
+    showUnreadCount(VergerUnreadBadge.count(expectedHash, storedHash, active, chat?.chatStats?.unreadCount ?: 0))
+  }
+
+  private fun authorizedUnreadHash(context: UnreadContext): String? {
+    val request = URL("https://app.lepotager.org/verger-api/api/v1/session").openConnection() as HttpURLConnection
+    try {
+      request.requestMethod = "GET"
+      request.connectTimeout = 8000
+      request.readTimeout = 8000
+      request.instanceFollowRedirects = false
+      request.setRequestProperty("Authorization", "Bearer " + context.token)
+      request.setRequestProperty("Accept", "application/json")
+      if (request.responseCode != 200) return null
+      val json = JSONObject(request.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
+      val account = json.optJSONObject("account") ?: return null
+      if (!account.optBoolean("active") || account.optBoolean("needsPassword") ||
+        account.optString("organizationId") != context.organizationId) return null
+      val registry = VergerMessagingApi.request(context.token)
+      if (registry.optString("state") != "ready" || registry.isNull("link")) return null
+      val link = registry.optString("link")
+      if (!VergerGroupPolicy.isGroupInvitation(link)) return null
+      return VergerUnreadBadge.linkHash(link)
+    } finally { request.disconnect() }
   }
 
   private fun openChat(token: String, organizationId: String, accentColor: String) {
@@ -209,11 +395,25 @@ class VergerActivity : FragmentActivity() {
           throw IllegalStateException("Ce compte n'est pas autorisé pour cette association")
         }
         val logo = groupLogo(json.optJSONObject("organization")?.optString("logoDataUrl").orEmpty())
+        val device = preferences.getString("messaging-device-id", null) ?: synchronized(preferences) {
+          preferences.getString("messaging-device-id", null) ?: UUID.randomUUID().toString().also {
+            check(preferences.edit().putString("messaging-device-id", it).commit())
+          }
+        }
+        var registry = VergerMessagingApi.request(token)
+        if (role == "administrator" && registry.optString("state") != "ready") {
+          registry = VergerMessagingApi.request(token, "POST", "/reserve", JSONObject().put("device", device))
+        }
+        val link = if (registry.isNull("link")) null else registry.optString("link").takeIf { it.isNotBlank() }
+        if (link != null && !VergerGroupPolicy.isGroupInvitation(link)) throw IllegalStateException("Invitation de groupe invalide.")
+        val canCreate = role == "administrator" && registry.optBoolean("canCreate") && link == null
         runOnUiThread {
           if (!isFinishing && !isDestroyed) {
             VergerChatAuthorization.grant(
-              organizationId, role == "administrator",
-              accentColor.takeIf { Regex("^#[0-9a-fA-F]{6}$").matches(it) }, logo
+              organizationId, canCreate,
+              accentColor.takeIf { Regex("^#[0-9a-fA-F]{6}$").matches(it) }, logo, token, device, link,
+              canRecoverExisting = role == "administrator" && registry.optString("state") == "reserved" && link == null,
+              registryState = registry.optString("state", "missing")
             )
             // Keep VergerActivity and its WebView (including its in-memory session) on the back stack.
             startActivity(Intent(this, MainActivity::class.java))
@@ -282,6 +482,13 @@ class VergerActivity : FragmentActivity() {
 
   private inner class NavigationBridge {
     @JavascriptInterface
+    fun setUnreadContext(token: String, organizationId: String) = runOnUiThread {
+      if (::webView.isInitialized && VergerWebPolicy.isDocument(webView.url)) {
+        setUnreadContextInternal(token, organizationId)
+      }
+    }
+
+    @JavascriptInterface
     fun openChat(token: String, organizationId: String, accentColor: String) = runOnUiThread {
       if (VergerWebPolicy.isDocument(webView.url)) this@VergerActivity.openChat(token, organizationId, accentColor)
     }
@@ -332,6 +539,9 @@ class VergerActivity : FragmentActivity() {
   }
 
   override fun onPause() {
+    unreadResumed = false
+    unreadHandler.removeCallbacks(unreadTick)
+    resetUnreadAuthorization()
     if (::webView.isInitialized && VergerWebPolicy.isDocument(webView.url)) {
       preferences.edit().putString("document", webView.url).apply()
       webView.onPause()
@@ -342,9 +552,19 @@ class VergerActivity : FragmentActivity() {
   override fun onResume() {
     super.onResume()
     if (::webView.isInitialized) webView.onResume()
+    // The discussion is not visible while the association tools are in front.
+    ChatModel.chatId.value = null
+    unreadResumed = true
+    unreadHandler.removeCallbacks(unreadTick)
+    unreadHandler.post(unreadTick)
   }
 
   override fun onDestroy() {
+    unreadResumed = false
+    unreadHandler.removeCallbacks(unreadTick)
+    unreadEpoch++
+    unreadContext = null
+    unreadAuthorizedHash = null
     if (::webView.isInitialized) {
       webView.removeJavascriptInterface("VergerNative")
       webView.stopLoading()
@@ -353,4 +573,13 @@ class VergerActivity : FragmentActivity() {
     }
     super.onDestroy()
   }
+}
+
+/** No unread data may be exposed without a current canonical group binding. */
+internal object VergerUnreadBadge {
+  fun linkHash(link: String): String = MessageDigest.getInstance("SHA-256").digest(link.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+  fun matches(authorizedHash: String?, storedHash: String?): Boolean = !authorizedHash.isNullOrBlank() && authorizedHash == storedHash
+  fun count(authorizedHash: String?, storedHash: String?, active: Boolean, unread: Int): Int =
+    if (active && matches(authorizedHash, storedHash)) unread.coerceAtLeast(0) else 0
+  fun label(count: Int): String = when { count <= 0 -> ""; count > 99 -> "99+"; else -> count.toString() }
 }

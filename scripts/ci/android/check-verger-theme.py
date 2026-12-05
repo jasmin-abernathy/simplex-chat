@@ -64,14 +64,50 @@ main_activity = (root / "apps/multiplatform/android/src/main/java/chat/simplex/a
 bridge = bridge_code
 chat_auth = (root / "apps/multiplatform/android/src/main/java/chat/simplex/app/VergerChatAuthorization.kt").read_text(encoding="utf-8")
 group_view = (root / "apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/App.kt").read_text(encoding="utf-8")
-assert 'vergerCanCreateGroup = mayCreateAssociationGroup' in main_activity
+assert 'vergerCanCreateGroup = grant.canCreateGroup && link.value == null' in main_activity
+assert 'val canCreate = role == "administrator" && registry.optBoolean("canCreate") && link == null' in bridge
+assert 'VergerMessagingApi.request(token, "POST", "/reserve"' in bridge
+assert 'VergerMessagingApi.request(grant.token, "PUT"' in main_activity
+assert 'selected !in otherGroups' in main_activity
 assert 'VergerChatAuthorization.consume()' in main_activity
 assert 'fun openChat(token: String, organizationId: String, accentColor: String)' in bridge
 assert 'https://app.lepotager.org/verger-api/api/v1/session' in bridge
 assert 'role == "administrator"' in bridge
 assert 'finish()\n  }\n\n  private fun saveVerificationProof' not in bridge
 assert 'AddGroupView(' in group_view and 'onGroupCreated = onGroupSelected' in group_view
-assert 'if (!canCreateGroup)' in group_view
+assert 'VergerGroupPolicy.mayCreateNewGroup(canCreateGroup, previousGroupId, owned.size)' in group_view
+assert 'LocalVergerPreviousGroupId provides previousGroup' in main_activity
+assert 'getSharedPreferences("verger-group", MODE_PRIVATE)' in main_activity
+assert 'groupPrefs.getLong(groupPreferenceKey(), -1)' in main_activity
+assert 'previousGroup == null || previousGroup == selected' in main_activity
+assert 'canRecoverExisting' in bridge
+assert 'recoverExisting", grant.canRecoverExisting' in main_activity
+assert 'LocalVergerGroupInvitation.current' in group_view
+assert 'VergerGroupPolicy.mayBindGroup(info.groupId, previousGroupId, otherIds,' in group_view
+assert 'apiPrepareGroup(null, plan.connLink' in group_view
+assert 'apiConnectPreparedGroup(null, info.groupId, incognito, msg = null)' in group_view
+assert 'VergerGroupPolicy.maySendPreparedJoin(prepared != null, prepared?.connLinkStartedConnection == true)' in group_view
+assert 'val group = allGroups.firstOrNull' in group_view
+assert 'group.groupInfo.membership.memberPending' in group_view
+assert 'group.groupInfo.membership.memberCurrent && group.groupInfo.membership.memberActive' in group_view
+# Both automatic and manual entry must load the stored conversation through
+# the normal SimpleX path; a direct chatId assignment bypasses message loading.
+closed_group_view = group_view.split('private fun VergerClosedGroupList(', 1)[1]
+assert 'openGroupChat(null, groupId)' in closed_group_view
+assert 'chatModel.chatId.value = group.id' not in closed_group_view
+assert re.search(r'LaunchedEffect\(groupId, userId, canOpenHistory, chatModel\.chatRunning\.value, historyAttempt\)', closed_group_view)
+assert 'historyAttempt++' in closed_group_view
+assert 'if (chatModel.chatId.value == group.id)' in closed_group_view
+assert 'enabled = !openingHistory && chatModel.chatRunning.value == true' in closed_group_view
+# Check the actual upstream loader chain rather than assuming openGroupChat
+# means loading messages.
+nav = (root / "apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chatlist/ChatListNavLinkView.kt").read_text(encoding="utf-8")
+loader = (root / "apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatItemsLoader.kt").read_text(encoding="utf-8")
+assert 'openGroupChat(rhId: Long?, groupId: Long) = openChat(secondaryChatsCtx = null, rhId, ChatType.Group, groupId)' in nav
+assert 'ChatPagination.Initial(ChatPagination.INITIAL_COUNT)' in nav
+assert 'controller.apiGetChat(' in loader
+assert 'chatsCtx.chatItems.replaceAll(chat.chatItems)' in loader
+print('Verger: authorized group opening loads the local message history through SimpleX: OK')
 assert 'groupId.' in main_activity
 print('Verger: chat navigation retains activity; server role authorizes president group creation: OK')
 
@@ -80,3 +116,24 @@ assert 'vergerPalette(theme.colors.isLight, LocalVergerAccent.current)' in code
 assert 'vergerAccent = associationAccent' in main_activity
 assert 'fun openChat(token: String, organizationId: String, accentColor: String)' in bridge
 print('Verger: association accent reaches native chat, including nested conversation themes: OK')
+
+# The unread indicator is read-only and scoped to the authorized group.
+assert 'fun setUnreadContext(token: String, organizationId: String)' in bridge
+assert 'VergerWebPolicy.isDocument(webView.url)' in bridge
+assert 'VergerUnreadBadge.matches(expectedHash, storedHash)' in bridge
+assert 'chat?.chatStats?.unreadCount' in bridge
+assert 'unreadHandler.removeCallbacks(unreadTick)' in bridge
+assert 'resetUnreadAuthorization()' in bridge
+print('Verger: unread badge uses the canonical group and clears when the session changes: OK')
+
+# Remembered sessions stay inside the packaged main frame and Android Keystore.
+assert 'WebViewFeature.WEB_MESSAGE_LISTENER' in bridge
+assert 'WebViewCompat.addWebMessageListener(this, "VergerSessionStore"' in bridge
+assert '!isMainFrame || origin.scheme != "https"' in bridge
+assert 'VergerWebPolicy.isDocument(view.url)' in bridge
+remembered_session = (root / "apps/multiplatform/android/src/main/java/chat/simplex/app/VergerRememberedSession.kt").read_text(encoding="utf-8")
+assert 'context.noBackupFilesDir' in remembered_session
+assert 'AES/GCM/NoPadding' in remembered_session
+assert 'AndroidKeyStore' in remembered_session
+assert 'ks.deleteEntry(alias)' in remembered_session
+print('Verger: opt-in session storage is encrypted and origin-restricted: OK')
