@@ -150,3 +150,13 @@ assert 'filterQuality = FilterQuality.High' in image_helper
 for filename in ('chat/ChatView.kt', 'chat/group/GroupChatInfoView.kt'):
     assert 'useAssociationLogo = true' in (views_dir / filename).read_text(encoding='utf-8')
 print('Verger: conversation and details render the verified association logo independently of the group thumbnail: OK')
+
+# The bottom navigation is the only persistent messaging shortcut. Keep unread counts
+# delivered to the verified WebView, rather than tied to the removed native banner.
+assert 'layout.addView(chatHeader' not in bridge
+assert 'private lateinit var chatButton' not in bridge
+assert 'private lateinit var unreadBadge' not in bridge
+assert 'window.VergerUnreadCount && window.VergerUnreadCount(' in bridge
+assert 'if (count == lastUnreadCount) return' in bridge
+assert 'fun openChat(token: String, organizationId: String, accentColor: String)' in bridge
+print('Verger: no redundant native banner; verified WebView unread callback remains: OK')

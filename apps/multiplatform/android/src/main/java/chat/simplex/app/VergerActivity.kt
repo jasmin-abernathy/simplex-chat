@@ -18,12 +18,10 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.util.Base64
 import androidx.activity.OnBackPressedCallback
 import androidx.compose.ui.graphics.asImageBitmap
 import chat.simplex.common.platform.resizeImageToStrSize
-import android.content.res.ColorStateList
 import android.net.Uri
 import java.net.HttpURLConnection
 import java.net.URL
@@ -34,8 +32,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.view.Gravity
-import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -43,9 +39,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
-import android.widget.Button
-import android.widget.FrameLayout
-import android.widget.TextView
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -64,8 +57,6 @@ import chat.simplex.common.model.ChatInfo
 /** Business tools and SimpleX share one application, process and task. */
 class VergerActivity : FragmentActivity() {
   private lateinit var webView: WebView
-  private lateinit var chatButton: Button
-  private lateinit var unreadBadge: TextView
   private data class UnreadContext(val token: String, val organizationId: String)
   private var unreadContext: UnreadContext? = null
   private var unreadAuthorizedHash: String? = null
@@ -82,7 +73,6 @@ class VergerActivity : FragmentActivity() {
       unreadHandler.postDelayed(this, 1000L)
     }
   }
-  private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
   private val preferences by lazy { getSharedPreferences("verger-web", MODE_PRIVATE) }
   private var uploadCallback: ValueCallback<Array<Uri>>? = null
   private var pendingSave: ByteArray? = null
@@ -119,45 +109,6 @@ class VergerActivity : FragmentActivity() {
       view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
       insets
     }
-    chatButton = Button(this).apply {
-      text = "Messagerie de l’association"
-      isAllCaps = false
-      setTextColor(Color.WHITE)
-      backgroundTintList = ColorStateList.valueOf(Color.rgb(49, 92, 73))
-      minHeight = (48 * resources.displayMetrics.density).toInt()
-      setOnClickListener {
-        if (::webView.isInitialized) {
-          webView.evaluateJavascript(
-            "(function(){var b=document.querySelector('[data-action=\\\"open-embedded-chat\\\"]')||document.querySelector('[data-view=\\\"chat\\\"]');if(b)b.click();})();",
-            null
-          )
-        }
-      }
-    }
-    unreadBadge = TextView(this).apply {
-      setTextColor(Color.WHITE)
-      textSize = 12f
-      gravity = Gravity.CENTER
-      setTypeface(typeface, android.graphics.Typeface.BOLD)
-      minWidth = dp(24)
-      minHeight = dp(24)
-      setPadding(dp(6), dp(2), dp(6), dp(2))
-      background = GradientDrawable().apply {
-        setColor(Color.rgb(173, 36, 54))
-        cornerRadius = dp(20).toFloat()
-      }
-      visibility = View.GONE
-      isClickable = false
-      isFocusable = false
-      importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-    }
-    val chatHeader = FrameLayout(this).apply {
-      addView(chatButton, FrameLayout.LayoutParams(-1, -2))
-      addView(unreadBadge, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL).apply {
-        marginEnd = dp(12)
-      })
-    }
-    layout.addView(chatHeader, LinearLayout.LayoutParams(-1, -2))
     val loader = WebViewAssetLoader.Builder()
       .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
       .build()
@@ -296,15 +247,8 @@ class VergerActivity : FragmentActivity() {
   }
 
   private fun showUnreadCount(count: Int) {
-    if (!::unreadBadge.isInitialized || !::chatButton.isInitialized || count == lastUnreadCount) return
+    if (count == lastUnreadCount) return
     lastUnreadCount = count
-    unreadBadge.text = VergerUnreadBadge.label(count)
-    unreadBadge.visibility = if (count > 0) View.VISIBLE else View.GONE
-    chatButton.contentDescription = if (count > 0)
-      "Messagerie de l’association, " + (if (count == 1) "1 message non lu" else "$count messages non lus")
-    else "Messagerie de l’association"
-    val inset = dp(if (count > 0) 48 else 12)
-    chatButton.setPaddingRelative(inset, chatButton.paddingTop, inset, chatButton.paddingBottom)
     val context = unreadContext
     if (context != null && ::webView.isInitialized && VergerWebPolicy.isDocument(webView.url)) {
       webView.evaluateJavascript("window.VergerUnreadCount && window.VergerUnreadCount(" +
@@ -556,14 +500,11 @@ class VergerActivity : FragmentActivity() {
       if (VergerWebPolicy.isDocument(webView.url)) this@VergerActivity.postActivityNotification(kind, count)
     }
 
+    // Compatibility with bundled clients that still notify the removed banner of a palette change.
+    // The association accent is independently sent by openChat().
+    @Suppress("UNUSED_PARAMETER")
     @JavascriptInterface
-    fun setAssociationTheme(buttonColor: String, textColor: String) = runOnUiThread {
-      if (!VergerWebPolicy.isDocument(webView.url)) return@runOnUiThread
-      val hex = Regex("^#[0-9a-fA-F]{6}$")
-      if (!hex.matches(buttonColor) || !hex.matches(textColor)) return@runOnUiThread
-      chatButton.backgroundTintList = ColorStateList.valueOf(Color.parseColor(buttonColor))
-      chatButton.setTextColor(Color.parseColor(textColor))
-    }
+    fun setAssociationTheme(buttonColor: String, textColor: String) = Unit
 
     @JavascriptInterface
     fun setUnreadContext(token: String, organizationId: String) = runOnUiThread {
