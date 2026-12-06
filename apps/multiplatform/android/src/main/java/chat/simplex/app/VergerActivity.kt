@@ -493,7 +493,7 @@ class VergerActivity : FragmentActivity() {
 
   private fun openNotificationSettings(category: String) {
     val manager = getSystemService(NotificationManager::class.java)
-    val existingMessageChannel = category == "messages" && manager.areNotificationsEnabled() &&
+    val existingMessageChannel = category == "messages" && manager != null && manager.areNotificationsEnabled() &&
       manager.getNotificationChannel(NtfManager.MessageChannel) != null
     val intent = if (existingMessageChannel) {
       Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
@@ -507,7 +507,7 @@ class VergerActivity : FragmentActivity() {
 
   private fun postActivityNotification(kind: String, count: Int) {
     if (count < 1) return
-    val manager = getSystemService(NotificationManager::class.java)
+    val manager = getSystemService(NotificationManager::class.java) ?: return
     if (!manager.areNotificationsEnabled()) return
     val channel: String
     val name: String
