@@ -12,6 +12,7 @@ import androidx.compose.material.Text
 import androidx.compose.material.TextButton
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.setContent
@@ -95,7 +96,7 @@ class MainActivity: FragmentActivity() {
         ) {
           grant.headerLogo?.let {
             Box(Modifier.size(32.dp)) {
-              Base64AsyncImage(it, null, ContentScale.Fit, Modifier.fillMaxSize())
+              Base64AsyncImage(it, null, ContentScale.Fit, Modifier.fillMaxSize(), filterQuality = FilterQuality.High)
             }
           }
           TextButton(onClick = { finish() }, modifier = Modifier.weight(1f)) {

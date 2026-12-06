@@ -137,3 +137,16 @@ assert 'AES/GCM/NoPadding' in remembered_session
 assert 'AndroidKeyStore' in remembered_session
 assert 'ks.deleteEntry(alias)' in remembered_session
 print('Verger: opt-in session storage is encrypted and origin-restricted: OK')
+
+# Verger's verified header image must remain independent of the compact group profile.
+assert 'val sourceLogo = decodeAssociationLogo(logoDataUrl)' in bridge
+assert 'val headerLogo = sourceLogo?.let' in bridge
+assert 'val logo = sourceLogo?.let(::groupLogo)' in bridge
+assert 'LocalVergerHeaderLogo provides boundGroup.value?.let' in main_activity
+views_dir = root / 'apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views'
+image_helper = (views_dir / 'helpers/ChatInfoImage.kt').read_text(encoding='utf-8')
+assert 'it.first == chatInfo.groupInfo.groupId' in image_helper
+assert 'filterQuality = FilterQuality.High' in image_helper
+for filename in ('chat/ChatView.kt', 'chat/group/GroupChatInfoView.kt'):
+    assert 'useAssociationLogo = true' in (views_dir / filename).read_text(encoding='utf-8')
+print('Verger: conversation and details render the verified association logo independently of the group thumbnail: OK')

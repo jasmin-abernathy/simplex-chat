@@ -402,8 +402,9 @@ class VergerActivity : FragmentActivity() {
         }
         val organization = json.optJSONObject("organization")
         val logoDataUrl = organization?.optString("logoDataUrl").orEmpty()
-        val logo = groupLogo(logoDataUrl)
-        val headerLogo = logo?.let { logoDataUrl.removePrefix("data:image/webp;base64,") }
+        val sourceLogo = decodeAssociationLogo(logoDataUrl)
+        val headerLogo = sourceLogo?.let { logoDataUrl.removePrefix("data:image/webp;base64,") }
+        val logo = sourceLogo?.let(::groupLogo)
         val serverColor = organization?.optString("themeColor")?.takeIf { Regex("^#[0-9a-fA-F]{6}$").matches(it) }
         val device = preferences.getString("messaging-device-id", null) ?: synchronized(preferences) {
           preferences.getString("messaging-device-id", null) ?: UUID.randomUUID().toString().also {
@@ -443,7 +444,7 @@ class VergerActivity : FragmentActivity() {
   }
 
 
-  private fun groupLogo(dataUrl: String): String? {
+  private fun decodeAssociationLogo(dataUrl: String): Bitmap? {
     val prefix = "data:image/webp;base64,"
     if (!dataUrl.startsWith(prefix) || dataUrl.length > 320_000) return null
     return runCatching {
@@ -451,7 +452,12 @@ class VergerActivity : FragmentActivity() {
       val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
       BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
       if (bounds.outWidth !in 1..512 || bounds.outHeight !in 1..512) return null
-      val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+      BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+    }.getOrNull()
+  }
+
+  private fun groupLogo(decoded: Bitmap): String? {
+    return runCatching {
       val side = maxOf(decoded.width, decoded.height)
       val square = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
       Canvas(square).apply {

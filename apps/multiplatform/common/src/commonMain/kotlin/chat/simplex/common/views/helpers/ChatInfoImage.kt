@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
+import chat.simplex.common.LocalVergerHeaderLogo
 import chat.simplex.common.model.BadgeStatus
 import chat.simplex.common.model.BadgeType
 import chat.simplex.common.model.ChatInfo
@@ -42,7 +43,22 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 @Composable
-fun ChatInfoImage(chatInfo: ChatInfo, size: Dp, iconColor: Color = MaterialTheme.colors.secondaryVariant, shadow: Boolean = false) {
+fun ChatInfoImage(
+  chatInfo: ChatInfo,
+  size: Dp,
+  iconColor: Color = MaterialTheme.colors.secondaryVariant,
+  shadow: Boolean = false,
+  useAssociationLogo: Boolean = false,
+) {
+  if (useAssociationLogo && chatInfo is ChatInfo.Group) {
+    val associationLogo = LocalVergerHeaderLogo.current?.takeIf { it.first == chatInfo.groupInfo.groupId }?.second
+    if (associationLogo != null) {
+      Box(Modifier.size(size)) {
+        Base64AsyncImage(associationLogo, null, ContentScale.Fit, Modifier.fillMaxSize(), filterQuality = FilterQuality.High)
+      }
+      return
+    }
+  }
   val icon =
     when (chatInfo) {
       is ChatInfo.Group -> chatInfo.groupInfo.chatIconName
