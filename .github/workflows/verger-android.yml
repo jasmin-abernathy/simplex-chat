@@ -38,7 +38,7 @@ jobs:
         env:
           VERSION_CODE: ${{ inputs.version_code }}
           VERSION_NAME: ${{ inputs.version_name }}
-          WEB_COMMIT: ${{ inputs.web_commit || '6589a1e34dfa0e287f9eba4cef8b094bb81d0046' }}
+          WEB_COMMIT: ${{ inputs.web_commit || 'f525bcd3603ca369aa4372fa1a7b09b9ac7d3485' }}
           VERGER_KEYSTORE: ${{ secrets.VERGER_ANDROID_KEYSTORE_BASE64 }}
           VERGER_KEYSTORE_PASSWORD: ${{ secrets.VERGER_ANDROID_KEYSTORE_PASSWORD }}
         run: |
@@ -167,7 +167,7 @@ jobs:
           "$sdk/apksigner" sign --ks "$store" --ks-key-alias verger --ks-pass env:VERGER_KEYSTORE_PASSWORD --out deliverable/verger-associations.apk apps/multiplatform/android/build/intermediates/apk/foss/debug/android-foss-arm64-v8a-debug.apk
           "$sdk/apksigner" verify --verbose --print-certs deliverable/verger-associations.apk | tee "$RUNNER_TEMP/new-cert"
           grep -Fx 'Signer #1 certificate SHA-256 digest: 576bade0855679ecde0324ef0073ea5428ea9910e6e3cdb999ff030f07fec0ec' "$RUNNER_TEMP/new-cert"
-          (( VERSION_CODE > 16 ))
+          (( VERSION_CODE > 17 ))
           "$sdk/aapt" dump badging deliverable/verger-associations.apk > "$RUNNER_TEMP/badging"
           grep -F "package: name='chat.simplex.app.verger' versionCode='$VERSION_CODE'" "$RUNNER_TEMP/badging"
           grep -F "launchable-activity: name='chat.simplex.app.VergerActivity'" "$RUNNER_TEMP/badging"
