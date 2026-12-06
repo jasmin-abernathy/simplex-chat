@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
+import chat.simplex.common.LocalVergerHeaderLogo
 import chat.simplex.common.model.BadgeStatus
 import chat.simplex.common.model.BadgeType
 import chat.simplex.common.model.ChatInfo
@@ -42,7 +43,20 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 @Composable
-fun ChatInfoImage(chatInfo: ChatInfo, size: Dp, iconColor: Color = MaterialTheme.colors.secondaryVariant, shadow: Boolean = false) {
+fun ChatInfoImage(
+  chatInfo: ChatInfo,
+  size: Dp,
+  iconColor: Color = MaterialTheme.colors.secondaryVariant,
+  shadow: Boolean = false,
+  useAssociationLogo: Boolean = false,
+) {
+  if (useAssociationLogo && chatInfo is ChatInfo.Group) {
+    val associationLogo = LocalVergerHeaderLogo.current?.takeIf { it.first == chatInfo.groupInfo.groupId }?.second
+    if (associationLogo != null) {
+      VergerAssociationImage(associationLogo, size)
+      return
+    }
+  }
   val icon =
     when (chatInfo) {
       is ChatInfo.Group -> chatInfo.groupInfo.chatIconName
@@ -51,6 +65,21 @@ fun ChatInfoImage(chatInfo: ChatInfo, size: Dp, iconColor: Color = MaterialTheme
       else -> MR.images.ic_account_circle_filled
     }
   ProfileImage(size, chatInfo.image, icon, if (chatInfo is ChatInfo.Local) NoteFolderIconColor else iconColor)
+}
+
+// The server-verified logo is already decoded at full resolution, independent
+// of the deliberately compact SimpleX group avatar.
+@Composable
+fun VergerAssociationImage(logo: ImageBitmap, size: Dp) {
+  Box(Modifier.size(size)) {
+    Image(
+      bitmap = logo,
+      contentDescription = null,
+      contentScale = ContentScale.Fit,
+      modifier = Modifier.fillMaxSize(),
+      filterQuality = FilterQuality.High,
+    )
+  }
 }
 
 @Composable

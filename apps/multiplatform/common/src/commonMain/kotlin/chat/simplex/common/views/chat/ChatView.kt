@@ -28,6 +28,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
+import chat.simplex.common.LocalVergerExitMessaging
+import chat.simplex.common.LocalVergerHeaderLogo
 import chat.simplex.common.model.*
 import chat.simplex.common.model.CIDirection.GroupRcv
 import chat.simplex.common.model.ChatController.appPrefs
@@ -1195,9 +1197,10 @@ fun BoxScope.ChatInfoToolbar(
   val showContentFilterMenu = rememberSaveable { mutableStateOf(false) }
   val showCallMenu = rememberSaveable { mutableStateOf(false) }
 
+  val exitMessaging = LocalVergerExitMessaging.current
   val onBackClicked = {
     if (!showSearch.value) {
-      back()
+      if (exitMessaging != null) exitMessaging() else back()
     } else {
       onSearchValueChanged("")
       showSearch.value = false
@@ -1205,7 +1208,7 @@ fun BoxScope.ChatInfoToolbar(
     }
   }
   if (appPlatform.isAndroid && chatsCtx.secondaryContextFilter == null) {
-    BackHandler(onBack = onBackClicked)
+    BackHandler(onBack = exitMessaging ?: onBackClicked)
   }
   val barButtons = arrayListOf<@Composable RowScope.() -> Unit>()
   val menuItems = arrayListOf<@Composable () -> Unit>()
@@ -1565,7 +1568,9 @@ fun ChatInfoToolbarTitle(cInfo: ChatInfo, imageSize: Dp = 40.dp, iconColor: Colo
     if (cInfo.incognito) {
       IncognitoImage(size = 36.dp * fontSizeSqrtMultiplier, Indigo)
     }
-    ChatInfoImage(cInfo, size = imageSize * fontSizeSqrtMultiplier, iconColor)
+    val verifiedAssociationLogo = cInfo is ChatInfo.Group && LocalVergerHeaderLogo.current?.first == cInfo.groupInfo.groupId
+    val logoSize = if (verifiedAssociationLogo) maxOf(imageSize, 44.dp) else imageSize
+    ChatInfoImage(cInfo, size = logoSize * fontSizeSqrtMultiplier, iconColor = iconColor, useAssociationLogo = true)
     Column(
       Modifier.padding(start = 8.dp),
       horizontalAlignment = Alignment.CenterHorizontally

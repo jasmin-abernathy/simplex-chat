@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import boofcv.struct.image.GrayU8
@@ -37,7 +38,8 @@ fun Base64AsyncImage(
   base64ImageString: String,
   contentDescription: String?,
   contentScale: ContentScale,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  filterQuality: FilterQuality = FilterQuality.Low,
 ) {
   val imageBitmap by produceState<ImageBitmap?>(initialValue = null, base64ImageString) {
     value = withContext(Dispatchers.IO) { base64ToBitmap(base64ImageString) }
@@ -47,7 +49,8 @@ fun Base64AsyncImage(
       bitmap = it,
       contentDescription = contentDescription,
       contentScale = contentScale,
-      modifier = modifier
+      modifier = modifier,
+      filterQuality = filterQuality,
     )
   }
 }

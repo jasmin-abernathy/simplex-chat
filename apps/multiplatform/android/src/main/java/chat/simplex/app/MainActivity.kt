@@ -87,12 +87,15 @@ class MainActivity: FragmentActivity() {
     }
     enableEdgeToEdge()
     setContent {
+      androidx.activity.compose.BackHandler { finish() }
       Column(Modifier.fillMaxSize()) {
         Row(
           Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp),
           verticalAlignment = Alignment.CenterVertically
         ) {
-          associationLogo?.let { ProfileImage(32.dp, image = it) }
+          grant.headerLogo?.let {
+            VergerAssociationImage(it, size = 40.dp)
+          }
           TextButton(onClick = { finish() }, modifier = Modifier.weight(1f)) {
             Text("Retour aux outils du Verger")
           }
@@ -208,6 +211,8 @@ class MainActivity: FragmentActivity() {
         Box(Modifier.weight(1f)) {
           CompositionLocalProvider(
             LocalVergerAssociationLogo provides associationLogo,
+            LocalVergerHeaderLogo provides boundGroup.value?.let { id -> grant.headerLogo?.let { id to it } },
+            LocalVergerExitMessaging provides { finish() },
             LocalVergerGroupInvitation provides link.value,
             LocalVergerOtherGroupIds provides otherGroups,
             LocalVergerGroupOpened provides opened,
@@ -242,7 +247,7 @@ class MainActivity: FragmentActivity() {
     super.onNewIntent(intent)
     val fresh = VergerChatAuthorization.consume()
     if (fresh != null) {
-      VergerChatAuthorization.grant(fresh.organizationId, fresh.canCreateGroup, fresh.accentColor, fresh.logo, fresh.token, fresh.device, fresh.link, fresh.canRecoverExisting, fresh.registryState)
+      VergerChatAuthorization.grant(fresh.organizationId, fresh.canCreateGroup, fresh.accentColor, fresh.logo, fresh.token, fresh.device, fresh.link, fresh.canRecoverExisting, fresh.registryState, fresh.headerLogo)
       recreate()
       return
     }
@@ -275,6 +280,11 @@ class MainActivity: FragmentActivity() {
   }
 
   override fun onBackPressed() {
+    // Verger keeps the authenticated tools activity below this one in the same task.
+    if (chatGrant != null) {
+      finish()
+      return
+    }
     // At the root of the internal messenger, return to the existing authenticated VergerActivity.
     if (chatModel.chatId.value == null &&
         !onBackPressedDispatcher.hasEnabledCallbacks() &&

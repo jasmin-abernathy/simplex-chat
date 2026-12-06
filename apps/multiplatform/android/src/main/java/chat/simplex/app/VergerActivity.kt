@@ -6,18 +6,22 @@ import android.content.ContentValues
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.Settings
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import androidx.core.app.NotificationCompat
+import chat.simplex.app.model.NtfManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.util.Base64
 import androidx.activity.OnBackPressedCallback
 import androidx.compose.ui.graphics.asImageBitmap
 import chat.simplex.common.platform.resizeImageToStrSize
-import android.content.res.ColorStateList
 import android.net.Uri
 import java.net.HttpURLConnection
 import java.net.URL
@@ -28,8 +32,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.view.Gravity
-import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -37,9 +39,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
-import android.widget.Button
-import android.widget.FrameLayout
-import android.widget.TextView
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -58,8 +57,6 @@ import chat.simplex.common.model.ChatInfo
 /** Business tools and SimpleX share one application, process and task. */
 class VergerActivity : FragmentActivity() {
   private lateinit var webView: WebView
-  private lateinit var chatButton: Button
-  private lateinit var unreadBadge: TextView
   private data class UnreadContext(val token: String, val organizationId: String)
   private var unreadContext: UnreadContext? = null
   private var unreadAuthorizedHash: String? = null
@@ -68,6 +65,7 @@ class VergerActivity : FragmentActivity() {
   private var unreadNextCheck = 0L
   private var unreadResumed = false
   private var lastUnreadCount = -1
+  private var returnHomeFromMessaging = false
   private val unreadHandler = Handler(Looper.getMainLooper())
   private val unreadTick = object : Runnable {
     override fun run() {
@@ -76,7 +74,6 @@ class VergerActivity : FragmentActivity() {
       unreadHandler.postDelayed(this, 1000L)
     }
   }
-  private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
   private val preferences by lazy { getSharedPreferences("verger-web", MODE_PRIVATE) }
   private var uploadCallback: ValueCallback<Array<Uri>>? = null
   private var pendingSave: ByteArray? = null
@@ -113,45 +110,6 @@ class VergerActivity : FragmentActivity() {
       view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
       insets
     }
-    chatButton = Button(this).apply {
-      text = "Messagerie de l’association"
-      isAllCaps = false
-      setTextColor(Color.WHITE)
-      backgroundTintList = ColorStateList.valueOf(Color.rgb(49, 92, 73))
-      minHeight = (48 * resources.displayMetrics.density).toInt()
-      setOnClickListener {
-        if (::webView.isInitialized) {
-          webView.evaluateJavascript(
-            "(function(){var b=document.querySelector('[data-action=\\\"open-embedded-chat\\\"]')||document.querySelector('[data-view=\\\"chat\\\"]');if(b)b.click();})();",
-            null
-          )
-        }
-      }
-    }
-    unreadBadge = TextView(this).apply {
-      setTextColor(Color.WHITE)
-      textSize = 12f
-      gravity = Gravity.CENTER
-      setTypeface(typeface, android.graphics.Typeface.BOLD)
-      minWidth = dp(24)
-      minHeight = dp(24)
-      setPadding(dp(6), dp(2), dp(6), dp(2))
-      background = GradientDrawable().apply {
-        setColor(Color.rgb(173, 36, 54))
-        cornerRadius = dp(20).toFloat()
-      }
-      visibility = View.GONE
-      isClickable = false
-      isFocusable = false
-      importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-    }
-    val chatHeader = FrameLayout(this).apply {
-      addView(chatButton, FrameLayout.LayoutParams(-1, -2))
-      addView(unreadBadge, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL).apply {
-        marginEnd = dp(12)
-      })
-    }
-    layout.addView(chatHeader, LinearLayout.LayoutParams(-1, -2))
     val loader = WebViewAssetLoader.Builder()
       .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
       .build()
@@ -290,15 +248,8 @@ class VergerActivity : FragmentActivity() {
   }
 
   private fun showUnreadCount(count: Int) {
-    if (!::unreadBadge.isInitialized || !::chatButton.isInitialized || count == lastUnreadCount) return
+    if (count == lastUnreadCount) return
     lastUnreadCount = count
-    unreadBadge.text = VergerUnreadBadge.label(count)
-    unreadBadge.visibility = if (count > 0) View.VISIBLE else View.GONE
-    chatButton.contentDescription = if (count > 0)
-      "Messagerie de l’association, " + (if (count == 1) "1 message non lu" else "$count messages non lus")
-    else "Messagerie de l’association"
-    val inset = dp(if (count > 0) 48 else 12)
-    chatButton.setPaddingRelative(inset, chatButton.paddingTop, inset, chatButton.paddingBottom)
     val context = unreadContext
     if (context != null && ::webView.isInitialized && VergerWebPolicy.isDocument(webView.url)) {
       webView.evaluateJavascript("window.VergerUnreadCount && window.VergerUnreadCount(" +
@@ -394,7 +345,12 @@ class VergerActivity : FragmentActivity() {
             role !in setOf("administrator", "facilitator", "member", "reader")) {
           throw IllegalStateException("Ce compte n'est pas autorisé pour cette association")
         }
-        val logo = groupLogo(json.optJSONObject("organization")?.optString("logoDataUrl").orEmpty())
+        val organization = json.optJSONObject("organization")
+        val logoDataUrl = organization?.optString("logoDataUrl").orEmpty()
+        val sourceLogo = decodeAssociationLogo(logoDataUrl)
+        val headerLogo = sourceLogo?.asImageBitmap()
+        val logo = sourceLogo?.let(::groupLogo)
+        val serverColor = organization?.optString("themeColor")?.takeIf { Regex("^#[0-9a-fA-F]{6}$").matches(it) }
         val device = preferences.getString("messaging-device-id", null) ?: synchronized(preferences) {
           preferences.getString("messaging-device-id", null) ?: UUID.randomUUID().toString().also {
             check(preferences.edit().putString("messaging-device-id", it).commit())
@@ -411,12 +367,14 @@ class VergerActivity : FragmentActivity() {
           if (!isFinishing && !isDestroyed) {
             VergerChatAuthorization.grant(
               organizationId, canCreate,
-              accentColor.takeIf { Regex("^#[0-9a-fA-F]{6}$").matches(it) }, logo, token, device, link,
+              serverColor ?: accentColor.takeIf { Regex("^#[0-9a-fA-F]{6}$").matches(it) }, logo, token, device, link,
               canRecoverExisting = role == "administrator" && registry.optString("state") == "reserved" && link == null,
-              registryState = registry.optString("state", "missing")
+              registryState = registry.optString("state", "missing"),
+              headerLogo = headerLogo
             )
             // Keep VergerActivity and its WebView (including its in-memory session) on the back stack.
             startActivity(Intent(this, MainActivity::class.java))
+            returnHomeFromMessaging = true
           }
         }
       } catch (error: Exception) {
@@ -432,7 +390,7 @@ class VergerActivity : FragmentActivity() {
   }
 
 
-  private fun groupLogo(dataUrl: String): String? {
+  private fun decodeAssociationLogo(dataUrl: String): Bitmap? {
     val prefix = "data:image/webp;base64,"
     if (!dataUrl.startsWith(prefix) || dataUrl.length > 320_000) return null
     return runCatching {
@@ -440,7 +398,16 @@ class VergerActivity : FragmentActivity() {
       val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
       BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
       if (bounds.outWidth !in 1..512 || bounds.outHeight !in 1..512) return null
-      val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+      BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
+        inScaled = false
+        inSampleSize = 1
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+      })
+    }.getOrNull()
+  }
+
+  private fun groupLogo(decoded: Bitmap): String? {
+    return runCatching {
       val side = maxOf(decoded.width, decoded.height)
       val square = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
       Canvas(square).apply {
@@ -480,7 +447,71 @@ class VergerActivity : FragmentActivity() {
     return true
   }
 
+  private fun openNotificationSettings(category: String) {
+    val manager = getSystemService(NotificationManager::class.java)
+    val existingMessageChannel = category == "messages" && manager != null && manager.areNotificationsEnabled() &&
+      manager.getNotificationChannel(NtfManager.MessageChannel) != null
+    val intent = if (existingMessageChannel) {
+      Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+        .putExtra(Settings.EXTRA_CHANNEL_ID, NtfManager.MessageChannel)
+    } else {
+      Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+    }.putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+    runCatching { startActivity(intent) }
+      .onFailure { Toast.makeText(this, "Ouvrez les notifications de Verger dans les réglages Android.", Toast.LENGTH_SHORT).show() }
+  }
+
+  private fun postActivityNotification(kind: String, count: Int) {
+    if (count < 1) return
+    val manager = getSystemService(NotificationManager::class.java) ?: return
+    if (!manager.areNotificationsEnabled()) return
+    val channel: String
+    val name: String
+    val title: String
+    when (kind) {
+      "consultations" -> {
+        channel = "verger-consultations"
+        name = "Consultations"
+        title = if (count == 1) "Nouvelle consultation" else "Nouvelles consultations"
+      }
+      "accessRequests" -> {
+        channel = "verger-access-requests"
+        name = "Demandes d’accès"
+        title = if (count == 1) "Nouvelle demande d’accès" else "Nouvelles demandes d’accès"
+      }
+      else -> return
+    }
+    manager.createNotificationChannel(NotificationChannel(channel, name, NotificationManager.IMPORTANCE_DEFAULT))
+    val target = Intent(this, VergerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    val open = PendingIntent.getActivity(this, 0, target, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    val notification = NotificationCompat.Builder(this, channel)
+      .setSmallIcon(R.drawable.ic_verger_launcher)
+      .setContentTitle(title)
+      .setContentText("Ouvrez Verger Associations pour voir les nouveautés.")
+      .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+      .setAutoCancel(true)
+      .setContentIntent(open)
+      .build()
+    runCatching { manager.notify(channel, 1, notification) }
+  }
+
   private inner class NavigationBridge {
+    @JavascriptInterface
+    fun openNotificationSettings(category: String) = runOnUiThread {
+      if (VergerWebPolicy.isDocument(webView.url)) this@VergerActivity.openNotificationSettings(category)
+    }
+
+    @JavascriptInterface
+    fun postActivityNotification(kind: String, count: Int) = runOnUiThread {
+      if (VergerWebPolicy.isDocument(webView.url)) this@VergerActivity.postActivityNotification(kind, count)
+    }
+
+    // Compatibility with bundled clients that still notify the removed banner of a palette change.
+    // The association accent is independently sent by openChat().
+    @Suppress("UNUSED_PARAMETER")
+    @JavascriptInterface
+    fun setAssociationTheme(buttonColor: String, textColor: String) = Unit
+
     @JavascriptInterface
     fun setUnreadContext(token: String, organizationId: String) = runOnUiThread {
       if (::webView.isInitialized && VergerWebPolicy.isDocument(webView.url)) {
@@ -554,6 +585,12 @@ class VergerActivity : FragmentActivity() {
     if (::webView.isInitialized) webView.onResume()
     // The discussion is not visible while the association tools are in front.
     ChatModel.chatId.value = null
+    if (returnHomeFromMessaging) {
+      returnHomeFromMessaging = false
+      if (::webView.isInitialized && VergerWebPolicy.isDocument(webView.url)) {
+        webView.evaluateJavascript("typeof window.VergerReturnHome === 'function' && window.VergerReturnHome()", null)
+      }
+    }
     unreadResumed = true
     unreadHandler.removeCallbacks(unreadTick)
     unreadHandler.post(unreadTick)

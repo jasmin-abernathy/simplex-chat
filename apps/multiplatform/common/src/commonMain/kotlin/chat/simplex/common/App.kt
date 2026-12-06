@@ -427,6 +427,8 @@ fun StartPartOfScreen(
 
 
 val LocalVergerAssociationLogo = compositionLocalOf<String?> { null }
+val LocalVergerHeaderLogo = compositionLocalOf<Pair<Long, ImageBitmap>?> { null }
+val LocalVergerExitMessaging = compositionLocalOf<(() -> Unit)?> { null }
 val LocalVergerGroupInvitation = compositionLocalOf<String?> { null }
 val LocalVergerOtherGroupIds = compositionLocalOf<Set<Long>> { emptySet() }
 val LocalVergerGroupOpened = compositionLocalOf<MutableState<Boolean>?> { null }

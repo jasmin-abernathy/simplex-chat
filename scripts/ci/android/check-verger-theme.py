@@ -137,3 +137,43 @@ assert 'AES/GCM/NoPadding' in remembered_session
 assert 'AndroidKeyStore' in remembered_session
 assert 'ks.deleteEntry(alias)' in remembered_session
 print('Verger: opt-in session storage is encrypted and origin-restricted: OK')
+
+# Verger's verified header image must remain independent of the compact group profile.
+assert 'val sourceLogo = decodeAssociationLogo(logoDataUrl)' in bridge
+assert 'val headerLogo = sourceLogo?.asImageBitmap()' in bridge
+assert 'inScaled = false' in bridge and 'inSampleSize = 1' in bridge
+assert 'inPreferredConfig = Bitmap.Config.ARGB_8888' in bridge
+assert 'headerLogo: ImageBitmap? = null' in chat_auth
+assert 'val logo = sourceLogo?.let(::groupLogo)' in bridge
+assert 'LocalVergerHeaderLogo provides boundGroup.value?.let' in main_activity
+views_dir = root / 'apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views'
+image_helper = (views_dir / 'helpers/ChatInfoImage.kt').read_text(encoding='utf-8')
+assert 'it.first == chatInfo.groupInfo.groupId' in image_helper
+assert 'filterQuality = FilterQuality.High' in image_helper
+for filename in ('chat/ChatView.kt', 'chat/group/GroupChatInfoView.kt'):
+    assert 'useAssociationLogo = true' in (views_dir / filename).read_text(encoding='utf-8')
+print('Verger: conversation and details render the verified association logo independently of the group thumbnail: OK')
+
+# The bottom navigation is the only persistent messaging shortcut. Keep unread counts
+# delivered to the verified WebView, rather than tied to the removed native banner.
+assert 'layout.addView(chatHeader' not in bridge
+assert 'private lateinit var chatButton' not in bridge
+assert 'private lateinit var unreadBadge' not in bridge
+assert 'window.VergerUnreadCount && window.VergerUnreadCount(' in bridge
+assert 'if (count == lastUnreadCount) return' in bridge
+assert 'fun openChat(token: String, organizationId: String, accentColor: String)' in bridge
+print('Verger: no redundant native banner; verified WebView unread callback remains: OK')
+
+# Direct return to the already authenticated tools, no reload or group re-creation.
+assert 'androidx.activity.compose.BackHandler { finish() }' in main_activity
+assert 'LocalVergerExitMessaging provides { finish() }' in main_activity
+assert 'if (chatGrant != null) {\n      finish()\n      return' in main_activity
+assert 'BackHandler(onBack = exitMessaging ?: onBackClicked)' in (views_dir / 'chat/ChatView.kt').read_text(encoding='utf-8')
+assert 'returnHomeFromMessaging = true' in bridge
+assert 'if (returnHomeFromMessaging)' in bridge
+assert 'VergerWebPolicy.isDocument(webView.url)' in bridge
+assert 'window.VergerReturnHome()' in bridge
+assert 'VergerAssociationImage(it, size = 40.dp)' in main_activity
+assert 'bitmap = logo' in image_helper
+assert 'val LocalVergerHeaderLogo = compositionLocalOf<Pair<Long, ImageBitmap>?>' in group_view
+print('Verger: return to the existing dashboard and full-resolution in-memory logo: OK')
