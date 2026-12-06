@@ -16,6 +16,7 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.*
@@ -28,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
+import chat.simplex.common.LocalVergerHeaderLogo
 import chat.simplex.common.model.*
 import chat.simplex.common.model.CIDirection.GroupRcv
 import chat.simplex.common.model.ChatController.appPrefs
@@ -1565,7 +1567,16 @@ fun ChatInfoToolbarTitle(cInfo: ChatInfo, imageSize: Dp = 40.dp, iconColor: Colo
     if (cInfo.incognito) {
       IncognitoImage(size = 36.dp * fontSizeSqrtMultiplier, Indigo)
     }
-    ChatInfoImage(cInfo, size = imageSize * fontSizeSqrtMultiplier, iconColor)
+    val size = imageSize * fontSizeSqrtMultiplier
+    val groupId = (cInfo as? ChatInfo.Group)?.groupInfo?.groupId
+    val associationLogo = LocalVergerHeaderLogo.current?.takeIf { it.first == groupId }?.second
+    if (associationLogo != null) {
+      Box(Modifier.size(size)) {
+        Base64AsyncImage(associationLogo, null, ContentScale.Fit, Modifier.fillMaxSize())
+      }
+    } else {
+      ChatInfoImage(cInfo, size = size, iconColor)
+    }
     Column(
       Modifier.padding(start = 8.dp),
       horizontalAlignment = Alignment.CenterHorizontally

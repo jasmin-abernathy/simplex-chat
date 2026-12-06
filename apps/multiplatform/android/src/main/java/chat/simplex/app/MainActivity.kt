@@ -12,6 +12,7 @@ import androidx.compose.material.Text
 import androidx.compose.material.TextButton
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -92,7 +93,11 @@ class MainActivity: FragmentActivity() {
           Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp),
           verticalAlignment = Alignment.CenterVertically
         ) {
-          associationLogo?.let { ProfileImage(32.dp, image = it) }
+          grant.headerLogo?.let {
+            Box(Modifier.size(32.dp)) {
+              Base64AsyncImage(it, null, ContentScale.Fit, Modifier.fillMaxSize())
+            }
+          }
           TextButton(onClick = { finish() }, modifier = Modifier.weight(1f)) {
             Text("Retour aux outils du Verger")
           }
@@ -208,6 +213,7 @@ class MainActivity: FragmentActivity() {
         Box(Modifier.weight(1f)) {
           CompositionLocalProvider(
             LocalVergerAssociationLogo provides associationLogo,
+            LocalVergerHeaderLogo provides boundGroup.value?.let { id -> grant.headerLogo?.let { id to it } },
             LocalVergerGroupInvitation provides link.value,
             LocalVergerOtherGroupIds provides otherGroups,
             LocalVergerGroupOpened provides opened,
@@ -242,7 +248,7 @@ class MainActivity: FragmentActivity() {
     super.onNewIntent(intent)
     val fresh = VergerChatAuthorization.consume()
     if (fresh != null) {
-      VergerChatAuthorization.grant(fresh.organizationId, fresh.canCreateGroup, fresh.accentColor, fresh.logo, fresh.token, fresh.device, fresh.link, fresh.canRecoverExisting, fresh.registryState)
+      VergerChatAuthorization.grant(fresh.organizationId, fresh.canCreateGroup, fresh.accentColor, fresh.logo, fresh.token, fresh.device, fresh.link, fresh.canRecoverExisting, fresh.registryState, fresh.headerLogo)
       recreate()
       return
     }

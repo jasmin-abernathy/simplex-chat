@@ -6,6 +6,12 @@ import android.content.ContentValues
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.Settings
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import androidx.core.app.NotificationCompat
+import chat.simplex.app.model.NtfManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Bitmap
@@ -394,7 +400,11 @@ class VergerActivity : FragmentActivity() {
             role !in setOf("administrator", "facilitator", "member", "reader")) {
           throw IllegalStateException("Ce compte n'est pas autorisé pour cette association")
         }
-        val logo = groupLogo(json.optJSONObject("organization")?.optString("logoDataUrl").orEmpty())
+        val organization = json.optJSONObject("organization")
+        val logoDataUrl = organization?.optString("logoDataUrl").orEmpty()
+        val logo = groupLogo(logoDataUrl)
+        val headerLogo = logo?.let { logoDataUrl.removePrefix("data:image/webp;base64,") }
+        val serverColor = organization?.optString("themeColor")?.takeIf { Regex("^#[0-9a-fA-F]{6}$").matches(it) }
         val device = preferences.getString("messaging-device-id", null) ?: synchronized(preferences) {
           preferences.getString("messaging-device-id", null) ?: UUID.randomUUID().toString().also {
             check(preferences.edit().putString("messaging-device-id", it).commit())
@@ -411,9 +421,10 @@ class VergerActivity : FragmentActivity() {
           if (!isFinishing && !isDestroyed) {
             VergerChatAuthorization.grant(
               organizationId, canCreate,
-              accentColor.takeIf { Regex("^#[0-9a-fA-F]{6}$").matches(it) }, logo, token, device, link,
+              serverColor ?: accentColor.takeIf { Regex("^#[0-9a-fA-F]{6}$").matches(it) }, logo, token, device, link,
               canRecoverExisting = role == "administrator" && registry.optString("state") == "reserved" && link == null,
-              registryState = registry.optString("state", "missing")
+              registryState = registry.optString("state", "missing"),
+              headerLogo = headerLogo
             )
             // Keep VergerActivity and its WebView (including its in-memory session) on the back stack.
             startActivity(Intent(this, MainActivity::class.java))
@@ -480,7 +491,74 @@ class VergerActivity : FragmentActivity() {
     return true
   }
 
+  private fun openNotificationSettings(category: String) {
+    val manager = getSystemService(NotificationManager::class.java)
+    val existingMessageChannel = category == "messages" && manager.areNotificationsEnabled() &&
+      manager.getNotificationChannel(NtfManager.MessageChannel) != null
+    val intent = if (existingMessageChannel) {
+      Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+        .putExtra(Settings.EXTRA_CHANNEL_ID, NtfManager.MessageChannel)
+    } else {
+      Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+    }.putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+    runCatching { startActivity(intent) }
+      .onFailure { Toast.makeText(this, "Ouvrez les notifications de Verger dans les réglages Android.", Toast.LENGTH_SHORT).show() }
+  }
+
+  private fun postActivityNotification(kind: String, count: Int) {
+    if (count < 1) return
+    val manager = getSystemService(NotificationManager::class.java)
+    if (!manager.areNotificationsEnabled()) return
+    val channel: String
+    val name: String
+    val title: String
+    when (kind) {
+      "consultations" -> {
+        channel = "verger-consultations"
+        name = "Consultations"
+        title = if (count == 1) "Nouvelle consultation" else "Nouvelles consultations"
+      }
+      "accessRequests" -> {
+        channel = "verger-access-requests"
+        name = "Demandes d’accès"
+        title = if (count == 1) "Nouvelle demande d’accès" else "Nouvelles demandes d’accès"
+      }
+      else -> return
+    }
+    manager.createNotificationChannel(NotificationChannel(channel, name, NotificationManager.IMPORTANCE_DEFAULT))
+    val target = Intent(this, VergerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    val open = PendingIntent.getActivity(this, 0, target, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    val notification = NotificationCompat.Builder(this, channel)
+      .setSmallIcon(R.drawable.ic_verger_launcher)
+      .setContentTitle(title)
+      .setContentText("Ouvrez Verger Associations pour voir les nouveautés.")
+      .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+      .setAutoCancel(true)
+      .setContentIntent(open)
+      .build()
+    runCatching { manager.notify(channel, 1, notification) }
+  }
+
   private inner class NavigationBridge {
+    @JavascriptInterface
+    fun openNotificationSettings(category: String) = runOnUiThread {
+      if (VergerWebPolicy.isDocument(webView.url)) this@VergerActivity.openNotificationSettings(category)
+    }
+
+    @JavascriptInterface
+    fun postActivityNotification(kind: String, count: Int) = runOnUiThread {
+      if (VergerWebPolicy.isDocument(webView.url)) this@VergerActivity.postActivityNotification(kind, count)
+    }
+
+    @JavascriptInterface
+    fun setAssociationTheme(buttonColor: String, textColor: String) = runOnUiThread {
+      if (!VergerWebPolicy.isDocument(webView.url)) return@runOnUiThread
+      val hex = Regex("^#[0-9a-fA-F]{6}$")
+      if (!hex.matches(buttonColor) || !hex.matches(textColor)) return@runOnUiThread
+      chatButton.backgroundTintList = ColorStateList.valueOf(Color.parseColor(buttonColor))
+      chatButton.setTextColor(Color.parseColor(textColor))
+    }
+
     @JavascriptInterface
     fun setUnreadContext(token: String, organizationId: String) = runOnUiThread {
       if (::webView.isInitialized && VergerWebPolicy.isDocument(webView.url)) {
