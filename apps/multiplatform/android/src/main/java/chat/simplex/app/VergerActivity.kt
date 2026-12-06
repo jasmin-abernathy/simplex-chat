@@ -65,6 +65,7 @@ class VergerActivity : FragmentActivity() {
   private var unreadNextCheck = 0L
   private var unreadResumed = false
   private var lastUnreadCount = -1
+  private var returnHomeFromMessaging = false
   private val unreadHandler = Handler(Looper.getMainLooper())
   private val unreadTick = object : Runnable {
     override fun run() {
@@ -347,7 +348,7 @@ class VergerActivity : FragmentActivity() {
         val organization = json.optJSONObject("organization")
         val logoDataUrl = organization?.optString("logoDataUrl").orEmpty()
         val sourceLogo = decodeAssociationLogo(logoDataUrl)
-        val headerLogo = sourceLogo?.let { logoDataUrl.removePrefix("data:image/webp;base64,") }
+        val headerLogo = sourceLogo?.asImageBitmap()
         val logo = sourceLogo?.let(::groupLogo)
         val serverColor = organization?.optString("themeColor")?.takeIf { Regex("^#[0-9a-fA-F]{6}$").matches(it) }
         val device = preferences.getString("messaging-device-id", null) ?: synchronized(preferences) {
@@ -373,6 +374,7 @@ class VergerActivity : FragmentActivity() {
             )
             // Keep VergerActivity and its WebView (including its in-memory session) on the back stack.
             startActivity(Intent(this, MainActivity::class.java))
+            returnHomeFromMessaging = true
           }
         }
       } catch (error: Exception) {
@@ -396,7 +398,11 @@ class VergerActivity : FragmentActivity() {
       val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
       BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
       if (bounds.outWidth !in 1..512 || bounds.outHeight !in 1..512) return null
-      BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+      BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
+        inScaled = false
+        inSampleSize = 1
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+      })
     }.getOrNull()
   }
 
@@ -579,6 +585,12 @@ class VergerActivity : FragmentActivity() {
     if (::webView.isInitialized) webView.onResume()
     // The discussion is not visible while the association tools are in front.
     ChatModel.chatId.value = null
+    if (returnHomeFromMessaging) {
+      returnHomeFromMessaging = false
+      if (::webView.isInitialized && VergerWebPolicy.isDocument(webView.url)) {
+        webView.evaluateJavascript("typeof window.VergerReturnHome === 'function' && window.VergerReturnHome()", null)
+      }
+    }
     unreadResumed = true
     unreadHandler.removeCallbacks(unreadTick)
     unreadHandler.post(unreadTick)

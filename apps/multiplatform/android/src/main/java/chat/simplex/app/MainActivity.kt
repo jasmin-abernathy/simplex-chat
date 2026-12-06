@@ -12,8 +12,6 @@ import androidx.compose.material.Text
 import androidx.compose.material.TextButton
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -89,15 +87,14 @@ class MainActivity: FragmentActivity() {
     }
     enableEdgeToEdge()
     setContent {
+      androidx.activity.compose.BackHandler { finish() }
       Column(Modifier.fillMaxSize()) {
         Row(
           Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp),
           verticalAlignment = Alignment.CenterVertically
         ) {
           grant.headerLogo?.let {
-            Box(Modifier.size(32.dp)) {
-              Base64AsyncImage(it, null, ContentScale.Fit, Modifier.fillMaxSize(), filterQuality = FilterQuality.High)
-            }
+            VergerAssociationImage(it, size = 40.dp)
           }
           TextButton(onClick = { finish() }, modifier = Modifier.weight(1f)) {
             Text("Retour aux outils du Verger")
@@ -215,6 +212,7 @@ class MainActivity: FragmentActivity() {
           CompositionLocalProvider(
             LocalVergerAssociationLogo provides associationLogo,
             LocalVergerHeaderLogo provides boundGroup.value?.let { id -> grant.headerLogo?.let { id to it } },
+            LocalVergerExitMessaging provides { finish() },
             LocalVergerGroupInvitation provides link.value,
             LocalVergerOtherGroupIds provides otherGroups,
             LocalVergerGroupOpened provides opened,
@@ -282,6 +280,11 @@ class MainActivity: FragmentActivity() {
   }
 
   override fun onBackPressed() {
+    // Verger keeps the authenticated tools activity below this one in the same task.
+    if (chatGrant != null) {
+      finish()
+      return
+    }
     // At the root of the internal messenger, return to the existing authenticated VergerActivity.
     if (chatModel.chatId.value == null &&
         !onBackPressedDispatcher.hasEnabledCallbacks() &&

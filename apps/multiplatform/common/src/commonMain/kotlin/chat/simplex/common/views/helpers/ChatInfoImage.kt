@@ -53,9 +53,7 @@ fun ChatInfoImage(
   if (useAssociationLogo && chatInfo is ChatInfo.Group) {
     val associationLogo = LocalVergerHeaderLogo.current?.takeIf { it.first == chatInfo.groupInfo.groupId }?.second
     if (associationLogo != null) {
-      Box(Modifier.size(size)) {
-        Base64AsyncImage(associationLogo, null, ContentScale.Fit, Modifier.fillMaxSize(), filterQuality = FilterQuality.High)
-      }
+      VergerAssociationImage(associationLogo, size)
       return
     }
   }
@@ -67,6 +65,21 @@ fun ChatInfoImage(
       else -> MR.images.ic_account_circle_filled
     }
   ProfileImage(size, chatInfo.image, icon, if (chatInfo is ChatInfo.Local) NoteFolderIconColor else iconColor)
+}
+
+// The server-verified logo is already decoded at full resolution, independent
+// of the deliberately compact SimpleX group avatar.
+@Composable
+fun VergerAssociationImage(logo: ImageBitmap, size: Dp) {
+  Box(Modifier.size(size)) {
+    Image(
+      bitmap = logo,
+      contentDescription = null,
+      contentScale = ContentScale.Fit,
+      modifier = Modifier.fillMaxSize(),
+      filterQuality = FilterQuality.High,
+    )
+  }
 }
 
 @Composable

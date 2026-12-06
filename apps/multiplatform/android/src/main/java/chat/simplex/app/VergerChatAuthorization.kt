@@ -1,6 +1,7 @@
 package chat.simplex.app
 
 import android.os.SystemClock
+import androidx.compose.ui.graphics.ImageBitmap
 
 /**
  * A short-lived authorization handoff from the trusted Verger WebView.
@@ -8,11 +9,11 @@ import android.os.SystemClock
  * Never persisted, never accepts role flags from external Intents.
  */
 object VergerChatAuthorization {
-  data class Grant(val organizationId: String, val canCreateGroup: Boolean, val accentColor: String?, val logo: String?, val token: String, val device: String, val link: String?, val canRecoverExisting: Boolean = false, val registryState: String = "missing", val headerLogo: String? = null)
+  data class Grant(val organizationId: String, val canCreateGroup: Boolean, val accentColor: String?, val logo: String?, val token: String, val device: String, val link: String?, val canRecoverExisting: Boolean = false, val registryState: String = "missing", val headerLogo: ImageBitmap? = null)
   private var pending: Pair<Grant, Long>? = null
 
   @Synchronized
-  fun grant(organizationId: String, canCreateGroup: Boolean, accentColor: String?, logo: String?, token: String, device: String, link: String?, canRecoverExisting: Boolean = false, registryState: String = "missing", headerLogo: String? = null) {
+  fun grant(organizationId: String, canCreateGroup: Boolean, accentColor: String?, logo: String?, token: String, device: String, link: String?, canRecoverExisting: Boolean = false, registryState: String = "missing", headerLogo: ImageBitmap? = null) {
     pending = Grant(organizationId, canCreateGroup, accentColor, logo, token, device, link, canRecoverExisting, registryState, headerLogo) to SystemClock.elapsedRealtime()
   }
 
