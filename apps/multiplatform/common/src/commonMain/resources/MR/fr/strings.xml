@@ -777,6 +777,8 @@
     <string name="chat_preferences">Préférences de chat</string>
     <string name="contact_preferences">Préférences de contact</string>
     <string name="group_preferences">Préférences du groupe</string>
+    <string name="verger_group_options_overview">Aperçu des options du groupe</string>
+    <string name="verger_group_options_read_only">Consultation uniquement : ces options sont définies par les propriétaires du groupe.</string>
     <string name="set_group_preferences">Définir les préférences du groupe</string>
     <string name="your_preferences">Vos préférences</string>
     <string name="allow_your_contacts_irreversibly_delete">Autorise vos contacts à supprimer de manière irréversible les messages envoyés. (24 heures)</string>
@@ -1293,7 +1295,7 @@
     <string name="snd_conn_event_ratchet_sync_ok">chiffrement ok pour %s</string>
     <string name="snd_conn_event_ratchet_sync_allowed">renégociation de chiffrement autorisée pour %s</string>
     <string name="sender_at_ts">%s à %s</string>
-    <string name="send_receipts">Envoi de justificatifs</string>
+    <string name="send_receipts">Validation de lecture</string>
     <string name="fix_connection_confirm">Réparer</string>
     <string name="fix_connection">Réparer la connexion</string>
     <string name="fix_connection_question">Réparer la connexion\?</string>
