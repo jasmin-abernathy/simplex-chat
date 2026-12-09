@@ -40,10 +40,25 @@ fun GroupPreferencesView(m: ChatModel, rhId: Long?, chatId: String, close: () ->
     if (g == null || ch.remoteHostId != rhId) null else g
   }}
   val gInfo = groupInfo.value ?: return
+  if (!gInfo.isOwner) {
+    ModalView(close = close, cardScreen = true) {
+      GroupPreferencesLayout(
+        gInfo.fullGroupPreferences,
+        gInfo.fullGroupPreferences,
+        gInfo,
+        applyPrefs = {},
+        reset = {},
+        savePrefs = {},
+        openMemberAdmission = {}
+      )
+    }
+    return
+  }
   var preferences by rememberSaveable(gInfo, stateSaver = serializableSaver()) { mutableStateOf(gInfo.fullGroupPreferences) }
   var currentPreferences by rememberSaveable(gInfo, stateSaver = serializableSaver()) { mutableStateOf(preferences) }
 
   fun savePrefs(afterSave: () -> Unit = {}) {
+    if (!gInfo.isOwner) return
     withBGApi {
       val gp = gInfo.groupProfile.copy(groupPreferences = preferences.toGroupPreferences())
       val g = m.controller.apiUpdateGroup(rhId, gInfo.groupId, gp, gInfo.useRelays)
@@ -185,12 +200,16 @@ private fun GroupPreferencesLayout(
     }
   }
   ColumnWithScrollBar {
-    val titleId = if (groupInfo.useRelays) MR.strings.channel_preferences
+    val titleId = if (!groupInfo.isOwner && !groupInfo.useRelays && groupInfo.businessChat == null) MR.strings.verger_group_options_overview
+      else if (groupInfo.useRelays) MR.strings.channel_preferences
       else if (groupInfo.businessChat == null) MR.strings.group_preferences
       else MR.strings.chat_preferences
     AppBarTitle(stringResource(titleId))
+    if (!groupInfo.isOwner && !groupInfo.useRelays && groupInfo.businessChat == null) {
+      SectionTextFooter(stringResource(MR.strings.verger_group_options_read_only))
+    }
     if (!groupInfo.useRelays) {
-      if (groupInfo.businessChat == null) {
+      if (groupInfo.isOwner && groupInfo.businessChat == null) {
         SectionView {
           MemberAdmissionButton(openMemberAdmission)
         }
@@ -327,7 +346,7 @@ private fun FeatureSection(
     }
   }
   KeyChangeEffect(enableFeature.value) {
-    if (enableFeature.value == GroupFeatureEnabled.OFF) {
+    if (groupInfo.isOwner && enableFeature.value == GroupFeatureEnabled.OFF) {
       onSelected(enableFeature.value, null)
     }
   }
