@@ -714,10 +714,11 @@ fun ModalData.GroupChatInfoLayout(
         if (groupInfo.groupProfile.description != null || (groupInfo.isOwner && groupInfo.businessChat?.chatType == null)) {
           AddOrEditWelcomeMessage(groupInfo.groupProfile.description, addOrEditWelcomeMessage)
         }
-        val prefsTitleId = if (groupInfo.useRelays) MR.strings.channel_preferences
+        val prefsTitleId = if (!groupInfo.isOwner && !groupInfo.useRelays && groupInfo.businessChat == null) MR.strings.verger_group_options_overview
+          else if (groupInfo.useRelays) MR.strings.channel_preferences
           else if (groupInfo.businessChat == null) MR.strings.group_preferences
           else MR.strings.chat_preferences
-        GroupPreferencesButton(prefsTitleId, openPreferences)
+        GroupPreferencesButton(prefsTitleId, groupInfo.isOwner, openPreferences)
       }
       val footerId = if (groupInfo.useRelays) MR.strings.only_channel_owners_can_change_prefs
         else if (groupInfo.businessChat == null) MR.strings.only_group_owners_can_change_prefs
@@ -1024,7 +1025,7 @@ private fun MemberSupportButton(chat: Chat, onClick: () -> Unit) {
 }
 
 @Composable
-private fun GroupPreferencesButton(titleId: StringResource, onClick: () -> Unit) {
+private fun GroupPreferencesButton(titleId: StringResource, editable: Boolean, onClick: () -> Unit) {
   SettingsActionItem(
     painterResource(MR.images.ic_toggle_on),
     stringResource(titleId),
