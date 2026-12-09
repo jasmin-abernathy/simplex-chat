@@ -2355,6 +2355,8 @@
   <string name="chat_preferences">Chat preferences</string>
   <string name="contact_preferences">Contact preferences</string>
   <string name="group_preferences">Group preferences</string>
+  <string name="verger_group_options_overview">Group options overview</string>
+  <string name="verger_group_options_read_only">Read only: these options are set by the group owners.</string>
   <string name="channel_preferences">Channel preferences</string>
   <string name="set_group_preferences">Set group preferences</string>
   <string name="set_member_admission">Set member admission</string>
