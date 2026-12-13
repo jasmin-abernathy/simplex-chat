@@ -6,7 +6,7 @@ cd "$repo_root"
 : "${VERGER_WEB_SOURCE:?Path to the checked-out public verger-associations repo}"
 : "${ANDROID_HOME:?Android SDK required (platform 35, NDK 23.1.7779620, CMake 3.22.1)}"
 web="$(cd "$VERGER_WEB_SOURCE" && pwd)"
-[[ "$(git -C "$web" rev-parse HEAD)" == '32cfdfb58bde02fe3bda60249d2b18106f330831' ]] || { echo 'Unexpected Verger web revision' >&2; exit 1; }
+[[ "$(git -C "$web" rev-parse HEAD)" == '2050e57b9d595f2dff0688fd4d9da6f657b36540' ]] || { echo 'Unexpected Verger web revision' >&2; exit 1; }
 git -C "$web" diff --quiet HEAD --
 git diff --quiet HEAD -- flake.nix flake.lock src cabal.project simplex-chat.cabal
 (

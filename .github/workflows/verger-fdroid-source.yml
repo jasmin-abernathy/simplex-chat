@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: jasmin-abernathy/verger-associations
-          ref: 32cfdfb58bde02fe3bda60249d2b18106f330831
+          ref: 2050e57b9d595f2dff0688fd4d9da6f657b36540
           path: verger-source
           persist-credentials: false
       - uses: cachix/install-nix-action@v31
