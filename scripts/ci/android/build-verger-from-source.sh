@@ -6,7 +6,7 @@ cd "$repo_root"
 : "${VERGER_WEB_SOURCE:?Path to the checked-out public verger-associations repo}"
 : "${ANDROID_HOME:?Android SDK required (platform 35, NDK 23.1.7779620, CMake 3.22.1)}"
 web="$(cd "$VERGER_WEB_SOURCE" && pwd)"
-[[ "$(git -C "$web" rev-parse HEAD)" == 'a74ac1c89af109f44c454db4b085c47c0a8dd28a' ]] || { echo 'Unexpected Verger web revision' >&2; exit 1; }
+[[ "$(git -C "$web" rev-parse HEAD)" == '32cfdfb58bde02fe3bda60249d2b18106f330831' ]] || { echo 'Unexpected Verger web revision' >&2; exit 1; }
 git -C "$web" diff --quiet HEAD --
 git diff --quiet HEAD -- flake.nix flake.lock src cabal.project simplex-chat.cabal
 (
@@ -40,12 +40,12 @@ mkdir -p "$assets"
 cp -R "$web/apps/verger-pwa/dist/." "$assets/"
 cp "$web/LICENSE" "$assets/LICENSE.txt"
 cd "$repo_root/apps/multiplatform"
-./gradlew --no-daemon -PvergerFdroid=true -PvergerVersionCode=22 -PvergerVersionName=0.4.20 -Pandroid.injected.build.abi=arm64-v8a :android:assembleFossRelease
+./gradlew --no-daemon -PvergerFdroid=true -PvergerVersionCode=23 -PvergerVersionName=0.4.21 -Pandroid.injected.build.abi=arm64-v8a :android:assembleFossRelease
 mapfile -t apks < <(find android/build/outputs/apk/foss/release -type f -name '*.apk')
 [[ "${#apks[@]}" == 1 ]] || { echo 'Expected one arm64 release APK' >&2; exit 1; }
 sdk="$ANDROID_HOME/build-tools/35.0.0"
 "$sdk/aapt" dump badging "${apks[0]}" > "$tmp/badging"
-grep -F "package: name='chat.simplex.app.verger' versionCode='22'" "$tmp/badging"
+grep -F "package: name='chat.simplex.app.verger' versionCode='23'" "$tmp/badging"
 ! grep -F "application-debuggable" "$tmp/badging"
 grep -F "'arm64-v8a'" "$tmp/badging"
 unzip -Z1 "${apks[0]}" > "$tmp/apk-files"
