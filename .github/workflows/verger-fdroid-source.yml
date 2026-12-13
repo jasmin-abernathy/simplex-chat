@@ -1,0 +1,42 @@
+name: Verger F-Droid source-build experiment
+on:
+  push:
+    branches: ['build/verger-fdroid-source-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: jasmin-abernathy/verger-associations
+          ref: 0237edeae94b11b82376c852cc37f832e16d594f
+          path: verger-source
+          persist-credentials: false
+      - uses: cachix/install-nix-action@v31
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Android SDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;23.1.7779620' 'cmake;3.22.1'
+      - name: Build native libraries and unsigned FOSS release
+        env:
+          VERGER_WEB_SOURCE: ${{ github.workspace }}/verger-source
+        run: bash scripts/ci/android/build-verger-from-source.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verger-fdroid-source-unsigned
+          path: fdroid-output/*.apk

@@ -8,6 +8,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val vergerFdroid = providers.gradleProperty("vergerFdroid").orNull == "true"
+
 android {
     compileSdk = 35
 
@@ -61,6 +63,12 @@ android {
             manifestPlaceholders["provider_authorities"] = "chat.simplex.app${rootProject.extra["application_id.suffix"]}.provider"
         }
         release {
+            if (vergerFdroid) {
+                applicationIdSuffix = ".verger"
+                manifestPlaceholders["app_name"] = "Verger Associations"
+                manifestPlaceholders["provider_authorities"] = "chat.simplex.app.verger.provider"
+                isDebuggable = false
+            }
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
@@ -134,7 +142,10 @@ android {
             abi {
                 isEnable = true
                 reset()
-                if (isRelease) {
+                if (isRelease && vergerFdroid) {
+                    include("arm64-v8a")
+                    isUniversalApk = false
+                } else if (isRelease) {
                     include("arm64-v8a", "armeabi-v7a")
                 } else {
                     include("arm64-v8a", "armeabi-v7a")
