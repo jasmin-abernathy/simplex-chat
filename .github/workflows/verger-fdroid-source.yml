@@ -3,6 +3,9 @@ on:
   push:
     branches: ['build/verger-fdroid-source-*']
   workflow_dispatch:
+concurrency:
+  group: verger-fdroid-source-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -18,7 +21,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: jasmin-abernathy/verger-associations
-          ref: 0237edeae94b11b82376c852cc37f832e16d594f
+          ref: a74ac1c89af109f44c454db4b085c47c0a8dd28a
           path: verger-source
           persist-credentials: false
       - uses: cachix/install-nix-action@v31

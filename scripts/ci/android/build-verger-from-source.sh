@@ -6,9 +6,15 @@ cd "$repo_root"
 : "${VERGER_WEB_SOURCE:?Path to the checked-out public verger-associations repo}"
 : "${ANDROID_HOME:?Android SDK required (platform 35, NDK 23.1.7779620, CMake 3.22.1)}"
 web="$(cd "$VERGER_WEB_SOURCE" && pwd)"
-[[ "$(git -C "$web" rev-parse HEAD)" == '0237edeae94b11b82376c852cc37f832e16d594f' ]] || { echo 'Unexpected Verger web revision' >&2; exit 1; }
+[[ "$(git -C "$web" rev-parse HEAD)" == 'a74ac1c89af109f44c454db4b085c47c0a8dd28a' ]] || { echo 'Unexpected Verger web revision' >&2; exit 1; }
 git -C "$web" diff --quiet HEAD --
 git diff --quiet HEAD -- flake.nix flake.lock src cabal.project simplex-chat.cabal
+(
+  cd "$web/apps/verger-pwa"
+  npm ci
+  npm run check
+  VITE_VERGER_API_URL=https://app.lepotager.org/verger-api npm run build
+)
 command -v nix >/dev/null
 command -v unzip >/dev/null
 command -v readelf >/dev/null
@@ -29,12 +35,6 @@ for lib in "$libs/libsimplex.so" "$libs/libsupport.so"; do
   test -s "$lib"
   readelf -h "$lib" | grep -F 'AArch64'
 done
-(
-  cd "$web/apps/verger-pwa"
-  npm ci
-  npm run check
-  VITE_VERGER_API_URL=https://app.lepotager.org/verger-api npm run build
-)
 assets="$repo_root/apps/multiplatform/android/src/main/assets/verger"
 mkdir -p "$assets"
 cp -R "$web/apps/verger-pwa/dist/." "$assets/"
