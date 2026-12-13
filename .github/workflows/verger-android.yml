@@ -38,7 +38,7 @@ jobs:
         env:
           VERSION_CODE: ${{ inputs.version_code }}
           VERSION_NAME: ${{ inputs.version_name }}
-          WEB_COMMIT: ${{ inputs.web_commit || 'a75dcc52b321d458b0097d0e9325238d6ed91fe8' }}
+          WEB_COMMIT: ${{ inputs.web_commit || '0237edeae94b11b82376c852cc37f832e16d594f' }}
           VERGER_KEYSTORE: ${{ secrets.VERGER_ANDROID_KEYSTORE_BASE64 }}
           VERGER_KEYSTORE_PASSWORD: ${{ secrets.VERGER_ANDROID_KEYSTORE_PASSWORD }}
         run: |

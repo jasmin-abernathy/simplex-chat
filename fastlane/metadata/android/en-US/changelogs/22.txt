@@ -1,0 +1,1 @@
+French and English interface, personal device language selection and optional public-register association identification. Informal groups remain supported.

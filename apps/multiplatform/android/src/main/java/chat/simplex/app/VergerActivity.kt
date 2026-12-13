@@ -75,6 +75,19 @@ class VergerActivity : FragmentActivity() {
     }
   }
   private val preferences by lazy { getSharedPreferences("verger-web", MODE_PRIVATE) }
+
+  // Verger's personal UI language, kept separately from association settings.
+  private fun uiText(fr: String, en: String): String {
+    return when (preferences.getString("uiLanguage", "auto")) {
+      "fr" -> fr
+      "en" -> en
+      else -> {
+        val locales = resources.configuration.locales
+        val supported = (0 until locales.size()).map { locales[it].language }.firstOrNull { it == "fr" || it == "en" }
+        if (supported == "fr") fr else en
+      }
+    }
+  }
   private var uploadCallback: ValueCallback<Array<Uri>>? = null
   private var pendingSave: ByteArray? = null
 
@@ -89,11 +102,11 @@ class VergerActivity : FragmentActivity() {
     if (result.resultCode == Activity.RESULT_OK && bytes != null && result.data?.data != null) {
       try {
         val saved = contentResolver.openOutputStream(result.data!!.data!!, "w")
-        if (saved == null) throw IllegalStateException("Le fichier n’a pas pu être créé")
+        if (saved == null) throw IllegalStateException(uiText("Le fichier n’a pas pu être créé", "Could not create file"))
         saved.use { it.write(bytes) }
-        Toast.makeText(this, "Fichier enregistré", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, uiText("Fichier enregistré", "File saved"), Toast.LENGTH_SHORT).show()
       } catch (error: Exception) {
-        Toast.makeText(this, "Échec de la sauvegarde : " + (error.message ?: "erreur inconnue"), Toast.LENGTH_LONG).show()
+        Toast.makeText(this, uiText("Échec de la sauvegarde : ", "Saving failed: ") + (error.message ?: uiText("erreur inconnue", "unknown error")), Toast.LENGTH_LONG).show()
       }
     }
   }
@@ -169,7 +182,7 @@ class VergerActivity : FragmentActivity() {
           } catch (error: ActivityNotFoundException) {
             uploadCallback?.onReceiveValue(null)
             uploadCallback = null
-            Toast.makeText(this@VergerActivity, "Aucun sélecteur de fichiers disponible", Toast.LENGTH_LONG).show()
+            Toast.makeText(this@VergerActivity, uiText("Aucun sélecteur de fichiers disponible", "No file picker available"), Toast.LENGTH_LONG).show()
           }
           return true
         }
@@ -179,7 +192,7 @@ class VergerActivity : FragmentActivity() {
           if (VergerWebPolicy.isDocument(request.url.toString())) return false
           if (request.isForMainFrame && request.url.scheme in listOf("https", "http")) {
             try { startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
-            catch (_: ActivityNotFoundException) { Toast.makeText(this@VergerActivity, "Navigateur indisponible", Toast.LENGTH_LONG).show() }
+            catch (_: ActivityNotFoundException) { Toast.makeText(this@VergerActivity, uiText("Navigateur indisponible", "Browser unavailable"), Toast.LENGTH_LONG).show() }
           }
           return true
         }
@@ -321,7 +334,7 @@ class VergerActivity : FragmentActivity() {
     if (isFinishing || isDestroyed) return
     if (!Regex("^[A-Za-z0-9_-]{30,180}$").matches(token) ||
         !Regex("^[0-9a-fA-F-]{36}$").matches(organizationId)) {
-      Toast.makeText(this, "Authentification Verger nécessaire", Toast.LENGTH_LONG).show()
+      Toast.makeText(this, uiText("Authentification Verger nécessaire", "Verger authentication required"), Toast.LENGTH_LONG).show()
       return
     }
     // No untrusted role flag: the server verifies the account and its organization.
@@ -336,14 +349,14 @@ class VergerActivity : FragmentActivity() {
           setRequestProperty("Authorization", "Bearer $token")
           setRequestProperty("Accept", "application/json")
         }
-        if (request.responseCode != 200) throw IllegalStateException("Session expirée : reconnectez-vous à Verger")
+        if (request.responseCode != 200) throw IllegalStateException(uiText("Session expirée : reconnectez-vous à Verger", "Session expired: sign in to Verger again"))
         val json = JSONObject(request.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() })
         val account = json.optJSONObject("account") ?: throw IllegalStateException("Compte non reconnu")
         val role = account.optString("role")
         if (account.optString("organizationId") != organizationId ||
             !account.optBoolean("active") ||
             role !in setOf("administrator", "facilitator", "member", "reader")) {
-          throw IllegalStateException("Ce compte n'est pas autorisé pour cette association")
+          throw IllegalStateException(uiText("Ce compte n'est pas autorisé pour cette association", "This account is not authorised for this association"))
         }
         val organization = json.optJSONObject("organization")
         val logoDataUrl = organization?.optString("logoDataUrl").orEmpty()
@@ -380,7 +393,7 @@ class VergerActivity : FragmentActivity() {
       } catch (error: Exception) {
         runOnUiThread {
           if (!isFinishing && !isDestroyed) {
-            Toast.makeText(this, "Messagerie : " + (error.message ?: "vérification impossible"), Toast.LENGTH_LONG).show()
+            Toast.makeText(this, uiText("Messagerie : ", "Messaging: ") + (error.message ?: uiText("vérification impossible", "verification failed")), Toast.LENGTH_LONG).show()
           }
         }
       } finally {
@@ -432,17 +445,17 @@ class VergerActivity : FragmentActivity() {
         put(MediaStore.MediaColumns.IS_PENDING, 1)
       }
       uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-        ?: throw IllegalStateException("Dossier Téléchargements indisponible")
+        ?: throw IllegalStateException(uiText("Dossier Téléchargements indisponible", "Downloads folder unavailable"))
       contentResolver.openOutputStream(uri, "w")?.use { it.write(bytes) }
-        ?: throw IllegalStateException("Impossible d'écrire le fichier")
+        ?: throw IllegalStateException(uiText("Impossible d'écrire le fichier", "Could not write file"))
       val ready = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
       if (contentResolver.update(uri, ready, null, null) != 1) {
-        throw IllegalStateException("Impossible de finaliser le téléchargement")
+        throw IllegalStateException(uiText("Impossible de finaliser le téléchargement", "Could not complete download"))
       }
-      Toast.makeText(this, "Fichier enregistré dans Téléchargements", Toast.LENGTH_LONG).show()
+      Toast.makeText(this, uiText("Fichier enregistré dans Téléchargements", "File saved in Downloads"), Toast.LENGTH_LONG).show()
     } catch (error: Exception) {
       uri?.let { try { contentResolver.delete(it, null, null) } catch (_: Exception) {} }
-      Toast.makeText(this, "Téléchargement impossible : " + (error.message ?: "erreur inconnue"), Toast.LENGTH_LONG).show()
+      Toast.makeText(this, uiText("Téléchargement impossible : ", "Download failed: ") + (error.message ?: uiText("erreur inconnue", "unknown error")), Toast.LENGTH_LONG).show()
     }
     return true
   }
@@ -458,7 +471,7 @@ class VergerActivity : FragmentActivity() {
       Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
     }.putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
     runCatching { startActivity(intent) }
-      .onFailure { Toast.makeText(this, "Ouvrez les notifications de Verger dans les réglages Android.", Toast.LENGTH_SHORT).show() }
+      .onFailure { Toast.makeText(this, uiText("Ouvrez les notifications de Verger dans les réglages Android.", "Open Verger notifications in Android settings."), Toast.LENGTH_SHORT).show() }
   }
 
   private fun postActivityNotification(kind: String, count: Int) {
@@ -471,13 +484,13 @@ class VergerActivity : FragmentActivity() {
     when (kind) {
       "consultations" -> {
         channel = "verger-consultations"
-        name = "Consultations"
-        title = if (count == 1) "Nouvelle consultation" else "Nouvelles consultations"
+        name = uiText("Consultations", "Polls")
+        title = if (count == 1) uiText("Nouvelle consultation", "New poll") else uiText("Nouvelles consultations", "New polls")
       }
       "accessRequests" -> {
         channel = "verger-access-requests"
-        name = "Demandes d’accès"
-        title = if (count == 1) "Nouvelle demande d’accès" else "Nouvelles demandes d’accès"
+        name = uiText("Demandes d’accès", "Access requests")
+        title = if (count == 1) uiText("Nouvelle demande d’accès", "New access request") else uiText("Nouvelles demandes d’accès", "New access requests")
       }
       else -> return
     }
@@ -487,7 +500,7 @@ class VergerActivity : FragmentActivity() {
     val notification = NotificationCompat.Builder(this, channel)
       .setSmallIcon(R.drawable.ic_verger_launcher)
       .setContentTitle(title)
-      .setContentText("Ouvrez Verger Associations pour voir les nouveautés.")
+      .setContentText(uiText("Ouvrez Verger Associations pour voir les nouveautés.", "Open Verger Associations to see what's new."))
       .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
       .setAutoCancel(true)
       .setContentIntent(open)
@@ -496,6 +509,13 @@ class VergerActivity : FragmentActivity() {
   }
 
   private inner class NavigationBridge {
+    @JavascriptInterface
+    fun setUiLanguage(language: String) = runOnUiThread {
+      if (::webView.isInitialized && VergerWebPolicy.isDocument(webView.url) && language in setOf("auto", "fr", "en")) {
+        preferences.edit().putString("uiLanguage", language).apply()
+      }
+    }
+
     @JavascriptInterface
     fun openNotificationSettings(category: String) = runOnUiThread {
       if (VergerWebPolicy.isDocument(webView.url)) this@VergerActivity.openNotificationSettings(category)
@@ -530,17 +550,17 @@ class VergerActivity : FragmentActivity() {
       if (mime !in setOf("application/json", "text/markdown", "text/calendar", "text/plain")) return@runOnUiThread
       val bytes = contents.toByteArray(Charsets.UTF_8)
       if (bytes.size > 12_000_000) {
-        Toast.makeText(this@VergerActivity, "Export trop volumineux (limite 12 Mo)", Toast.LENGTH_LONG).show()
+        Toast.makeText(this@VergerActivity, uiText("Export trop volumineux (limite 12 Mo)", "Export too large (12 MB limit)"), Toast.LENGTH_LONG).show()
         return@runOnUiThread
       }
       if (pendingSave != null) {
-        Toast.makeText(this@VergerActivity, "Terminez d’abord la sauvegarde en cours", Toast.LENGTH_LONG).show()
+        Toast.makeText(this@VergerActivity, uiText("Terminez d’abord la sauvegarde en cours", "Finish the current save first"), Toast.LENGTH_LONG).show()
         return@runOnUiThread
       }
       val safeName = filename.replace(Regex("[^\\p{L}\\p{N}._ -]"), "_").take(140).ifBlank { "verger-export" }
       if (mime == "text/plain" && safeName == "verger-verification.txt") {
         if (!Regex("^verger-domain-verification=[A-Za-z0-9_-]{16,128}\\n?$").matches(contents)) {
-          Toast.makeText(this@VergerActivity, "Code de vérification invalide", Toast.LENGTH_LONG).show()
+          Toast.makeText(this@VergerActivity, uiText("Code de vérification invalide", "Invalid verification code"), Toast.LENGTH_LONG).show()
           return@runOnUiThread
         }
         if (saveVerificationProof(safeName, bytes)) return@runOnUiThread
@@ -554,7 +574,7 @@ class VergerActivity : FragmentActivity() {
         savePicker.launch(intent)
       } catch (error: ActivityNotFoundException) {
         pendingSave = null
-        Toast.makeText(this@VergerActivity, "Enregistrement indisponible", Toast.LENGTH_LONG).show()
+        Toast.makeText(this@VergerActivity, uiText("Enregistrement indisponible", "Saving unavailable"), Toast.LENGTH_LONG).show()
       }
     }
 
@@ -564,7 +584,7 @@ class VergerActivity : FragmentActivity() {
       val uri = Uri.parse(raw)
       if (uri.scheme in setOf("https", "http") && uri.host != null) {
         try { startActivity(Intent(Intent.ACTION_VIEW, uri)) }
-        catch (_: ActivityNotFoundException) { Toast.makeText(this@VergerActivity, "Navigateur indisponible", Toast.LENGTH_LONG).show() }
+        catch (_: ActivityNotFoundException) { Toast.makeText(this@VergerActivity, uiText("Navigateur indisponible", "Browser unavailable"), Toast.LENGTH_LONG).show() }
       }
     }
   }

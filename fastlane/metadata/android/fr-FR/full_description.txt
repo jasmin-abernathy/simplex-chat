@@ -1,0 +1,7 @@
+Verger Associations est un outil libre pour les associations et collectifs informels. Organisez les réunions, décisions, tâches, événements, besoins bénévoles, ressources et consultations.
+
+Les données de gestion sont d’abord conservées sur l’appareil. Les fonctionnalités collaboratives nécessitent un serveur Verger. La messagerie repose sur SimpleX, intégré à l’application. Utilisez l’interface en français ou en anglais.
+
+La vérification DNS ou HTTPS atteste le contrôle technique du domaine. L’identification facultative dans un registre public ne prouve pas un mandat légal. Les organisations non déclarées peuvent utiliser l’application.
+
+Licence : AGPL-3.0. Projet Le Potager du Web.
