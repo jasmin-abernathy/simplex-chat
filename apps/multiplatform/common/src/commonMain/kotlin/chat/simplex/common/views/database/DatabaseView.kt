@@ -212,6 +212,7 @@ fun DatabaseManagementView() {
           val result = withContext(Dispatchers.IO) {
             finishVaultExportCopy(
               File(archive), vaultExportStore::removeArchive,
+              openReadBack = to?.let { destination -> { checkNotNull(destination.inputStream()) } },
               openDestination = to?.let { destination -> { destination.outputStream() } }
             )
           }
@@ -698,7 +699,10 @@ private suspend fun exportArchive(
     val (archiveFile, archiveErrors) = exportChatArchive(m, null, chatArchiveFile, temporary = requireComplete)
     chatArchiveFile.value = archiveFile
     if (archiveErrors.isEmpty()) {
-      saveArchiveLauncher.launch(archiveFile.substringAfterLast(File.separator))
+      // A fresh proposed filename prevents repeated exports accidentally targeting the old ZIP.
+      val proposedName = if (requireComplete) "simplex-rv-${File(archiveFile).parentFile.name}.zip"
+        else archiveFile.substringAfterLast(File.separator)
+      saveArchiveLauncher.launch(proposedName)
     } else if (requireComplete && !VaultExportGate.canOfferArchive(archiveErrors.size)) {
       // A partial export must not be presented as a usable recovery copy.
       val removed = vaultExportStore.removeArchive(File(archiveFile))
