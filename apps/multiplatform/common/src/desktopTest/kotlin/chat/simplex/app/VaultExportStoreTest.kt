@@ -56,7 +56,12 @@ class VaultExportStoreTest {
     val store = VaultExportStore(cache)
     val archive = store.createArchive().apply { writeText("archive") }
     File(archive.parentFile, "engine-temp").writeText("temporary")
-    val result = finishVaultExportCopy(archive, store::removeArchive) { ByteArrayOutputStream() }
+    val destination = ByteArrayOutputStream()
+    val result = finishVaultExportCopy(
+      archive, store::removeArchive,
+      openReadBack = { destination.toByteArray().inputStream() }
+    ) { destination }
+    assertEquals("archive", destination.toString("UTF-8"))
     assertEquals(VaultExportCopyResult(VaultExportCopyStatus.SAVED, true), result)
     assertFalse(archive.parentFile.exists())
   }
