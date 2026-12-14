@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Ephemeral GitHub-hosted CI only. Builds from locked source, gates closed, never a release.
+# Ephemeral GitHub-hosted CI only. Assembles locked-source native artifacts, gates closed, never a release.
 set -euo pipefail
+export LC_ALL=C
 test "${GITHUB_ACTIONS:-}" = true
 test "${RUNNER_ENVIRONMENT:-}" = github-hosted
 test -n "${RUNNER_TEMP:-}"
@@ -13,22 +14,23 @@ python3 "$rv/tools/check_security_invariants.py"
 grep -Fq 'EXPORT_READY = false;' apps/multiplatform/android/src/main/java/chat/simplex/app/vaultbridge/VaultBridgeGates.java
 grep -Fq 'ERASE_READY = false;' apps/multiplatform/android/src/main/java/chat/simplex/app/vaultbridge/VaultBridgeGates.java
 
-# Build both ABI libraries from the exact checked-out Git source and flake.lock,
-# not the mutable Hydra "latest" ZIP or an APK scraped from a release.
+# Consume only the two verified outputs from this workflow, never a mutable
+# Hydra "latest" ZIP or a binary scraped from an APK.
+input="$(realpath "${3:?path to same-run native artifacts}")"
+[[ "$(git rev-parse HEAD)" == "${GITHUB_SHA:?}" ]]
 libs="$root/apps/multiplatform/common/src/commonMain/cpp/android/libs"
 for arch in aarch64 armv7a; do
   case "$arch" in aarch64) abi=arm64-v8a ;; armv7a) abi=armeabi-v7a ;; esac
+  from="$input/gated-native-$arch"
+  [[ "$(cat "$from/SOURCE_SHA")" == "$GITHUB_SHA" ]]
+  [[ "$(cat "$from/LOCK_BLOB")" == "$(git hash-object flake.lock)" ]]
+  [[ "$(cat "$from/ARCHITECTURE")" == "$arch" ]]
+  (cd "$from" && sha256sum -c --strict SHA256SUMS && sha256sum ./*.so | cmp - SHA256SUMS)
   mkdir -p "$libs/$abi"
-  for kind in simplex-chat support; do
-    out="$(nix build --no-update-lock-file --no-link --print-out-paths ".#hydraJobs.x86_64-linux.${arch}-android:lib:${kind}")"
-    if [[ "$kind" == simplex-chat ]]; then stem=libsimplex; else stem=libsupport; fi
-    zip="$out/pkg-$arch-android-$stem.zip"
-    test -f "$zip"
-    unzip -oq "$zip" -d "$libs/$abi"
-    test -s "$libs/$abi/$stem.so"
-  done
+  cp "$from/"*.so "$libs/$abi/"
+  test -s "$libs/$abi/libsimplex.so"
+  test -s "$libs/$abi/libsupport.so"
 done
-git diff --exit-code -- flake.lock
 
 # Explicitly do not use a real user's or production release keystore.
 # Both debug packages receive the same ephemeral signing identity.
@@ -63,6 +65,13 @@ cp "$rv_apk" "$root_out/resilience-vault-GATED-DEBUG.apk"
 for abi in arm64-v8a armeabi-v7a; do
   apk="$root/apps/multiplatform/android/build/outputs/apk/foss/debug/android-foss-$abi-debug.apk"
   test -s "$apk"
+  python3 - "$apk" "$abi" <<'PYAPK'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+    for name in ("libsimplex.so", "libsupport.so"):
+        member = z.getinfo(f"lib/{sys.argv[2]}/{name}")
+        assert member.file_size > 0
+PYAPK
   cp "$apk" "$root_out/simplex-vault-GATED-DEBUG-$abi.apk"
 done
 tools="$ANDROID_HOME/build-tools/35.0.0"
