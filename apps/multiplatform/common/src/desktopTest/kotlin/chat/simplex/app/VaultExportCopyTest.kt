@@ -2,6 +2,7 @@ package chat.simplex.app
 
 import chat.simplex.common.views.database.*
 import java.io.ByteArrayOutputStream
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
@@ -27,7 +28,7 @@ class VaultExportCopyTest {
     val output = object : ByteArrayOutputStream() {
       override fun close() { closed = true; super.close() }
     }
-    val result = finishVaultExportCopy(archive) { output }
+    val result = finishVaultExportCopy(archive, openReadBack = { ByteArrayInputStream(output.toByteArray()) }) { output }
     assertEquals(VaultExportCopyResult(VaultExportCopyStatus.SAVED, true), result)
     assertTrue(closed)
     assertEquals("new archive", output.toString("UTF-8"))
@@ -77,7 +78,7 @@ class VaultExportCopyTest {
     val undeletable = object : File(archive.path) { override fun delete(): Boolean = false }
     assertEquals(
       VaultExportCopyResult(VaultExportCopyStatus.SAVED, false),
-      finishVaultExportCopy(undeletable) { ByteArrayOutputStream() }
+      finishVaultExportCopy(undeletable, openReadBack = { archive.readBytes().inputStream() }) { ByteArrayOutputStream() }
     )
     assertTrue(archive.exists())
   }
@@ -88,5 +89,20 @@ class VaultExportCopyTest {
       finishVaultExportCopy(archive) { throw failure }
     })
     assertFalse(archive.exists())
+  }
+  @Test fun corruptReadBackDoesNotBecomeSaved() = withArchive { archive, _ ->
+    val output = ByteArrayOutputStream()
+    val result = finishVaultExportCopy(archive,
+      openReadBack = { output.toByteArray().also { it[0] = 0 }.inputStream() }) { output }
+    assertEquals(VaultExportCopyResult(VaultExportCopyStatus.FAILED, true), result)
+    assertFalse(archive.exists())
+  }
+
+  @Test fun unreadableAndLongerDestinationsFailClosed() = withArchive { archive, _ ->
+    assertEquals(VaultExportCopyStatus.FAILED, finishVaultExportCopy(archive,
+      openReadBack = { throw IOException("cannot reopen") }) { ByteArrayOutputStream() }.status)
+    archive.writeText("new archive")
+    assertEquals(VaultExportCopyStatus.FAILED, finishVaultExportCopy(archive,
+      openReadBack = { "new archive plus extra".byteInputStream() }) { ByteArrayOutputStream() }.status)
   }
 }
