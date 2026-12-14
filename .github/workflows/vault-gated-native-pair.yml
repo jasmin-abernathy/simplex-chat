@@ -1,0 +1,93 @@
+name: Gated native APK pair (CI only)
+
+on:
+  push:
+    branches: [feature/resilience-vault-cooperative-20261214]
+    paths:
+      - '.github/workflows/vault-gated-native-pair.yml'
+      - 'tools/vault-bridge/build-gated-pair.sh'
+      - 'tools/vault-bridge/build-gated-native.sh'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    # Cross-compiling GHC can take hours if a dependency cache misses. Each ABI is independent.
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [aarch64, armv7a]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+      # v31.11.3, pinned to the verified release commit.
+      - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b
+        with:
+          extra_nix_config: |
+            sandbox = true
+            require-sigs = true
+            extra-substituters = https://cache.iog.io
+            extra-trusted-public-keys = hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
+      - name: Build both source-locked libraries for this ABI
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: bash tools/vault-bridge/build-gated-native.sh "$ARCH"
+      - name: Retain this run's verified native objects for APK assembly
+        uses: actions/upload-artifact@v7
+        with:
+          name: gated-native-${{ matrix.arch }}
+          path: ${{ runner.temp }}/gated-native/${{ matrix.arch }}/
+          if-no-files-found: error
+          retention-days: 7
+
+  native-test-pair:
+    needs: native
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      RV_SHA: de1155b2e7602ed718ce57008ab4eb1a254e8412
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: jasmin-abernathy/resilience-vault
+          ref: de1155b2e7602ed718ce57008ab4eb1a254e8412
+          path: rv-pinned
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Download native build outputs from this workflow only
+        uses: actions/download-artifact@v8
+        with:
+          pattern: gated-native-*
+          path: ${{ runner.temp }}/gated-native-input
+      - name: Install the two projects' exact Android SDK components
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            'platforms;android-35' 'platforms;android-36' 'build-tools;35.0.0' 'ndk;23.1.7779620' 'cmake;3.22.1'
+      - name: Assemble and verify the gated same-signed debug APKs
+        run: bash tools/vault-bridge/build-gated-pair.sh rv-pinned "$RV_SHA" "$RUNNER_TEMP/gated-native-input"
+      - name: Retain build verification only
+        uses: actions/upload-artifact@v7
+        with:
+          name: gated-pair-verification
+          path: |
+            ${{ runner.temp }}/gated-pair/SHA256SUMS
+            ${{ runner.temp }}/gated-pair/certificates.txt
+            ${{ runner.temp }}/gated-pair/sources.txt
+            ${{ runner.temp }}/gated-pair/README.txt
+          if-no-files-found: error
+          retention-days: 7

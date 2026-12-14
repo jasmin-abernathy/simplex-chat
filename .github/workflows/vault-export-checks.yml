@@ -2,7 +2,7 @@ name: vault-export-checks
 
 on:
   push:
-    branches: [feature/resilience-vault-handoff-20261028, feature/resilience-vault-verified-handoff-20261214]
+    branches: [feature/resilience-vault-handoff-20261028, feature/resilience-vault-verified-handoff-20261214, feature/resilience-vault-cooperative-20261214]
   workflow_dispatch:
 
 permissions:
@@ -25,6 +25,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Standalone bridge policy tests (JDK only)
+        run: bash tools/vault-bridge/test-policy.sh
       - uses: gradle/actions/setup-gradle@v4
       - name: Desktop tests and Android compilation
         working-directory: apps/multiplatform

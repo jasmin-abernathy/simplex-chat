@@ -772,10 +772,10 @@ suspend fun exportChatArchive(
   suspend fun createArchive(): List<ArchiveError> {
     // Save settings before export; any failure must clean this attempt's ZIP.
     if (!m.chatDbChanged.value) {
-      controller.apiSaveAppSettings(AppSettings.current.prepareForExport())
+      controller.apiSaveAppSettings(AppSettings.current.prepareForExport(), log = !temporary)
     }
     wallpapersDir.mkdirs()
-    return m.controller.apiExportArchive(config)
+    return m.controller.apiExportArchive(config, log = !temporary)
   }
   val archiveErrors = if (temporary) {
     runVaultExportAttempt(archive, vaultExportStore::removeArchive) { createArchive() }

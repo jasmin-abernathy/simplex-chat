@@ -90,6 +90,14 @@ class VaultExportCopyTest {
     })
     assertFalse(archive.exists())
   }
+  @Test fun missingReadBackCannotBecomeSaved() = withArchive { archive, _ ->
+    val output = ByteArrayOutputStream()
+    val result = finishVaultExportCopy(archive) { output }
+    assertEquals("new archive", output.toString("UTF-8"))
+    assertEquals(VaultExportCopyResult(VaultExportCopyStatus.FAILED, true), result)
+    assertFalse(archive.exists())
+  }
+
   @Test fun corruptReadBackDoesNotBecomeSaved() = withArchive { archive, _ ->
     val output = ByteArrayOutputStream()
     val result = finishVaultExportCopy(archive,
