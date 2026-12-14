@@ -212,7 +212,7 @@ fun DatabaseManagementView() {
           val result = withContext(Dispatchers.IO) {
             finishVaultExportCopy(
               File(archive), vaultExportStore::removeArchive,
-              openReadBack = to?.let { destination -> { destination.inputStream() } },
+              openReadBack = to?.let { destination -> { checkNotNull(destination.inputStream()) } },
               openDestination = to?.let { destination -> { destination.outputStream() } }
             )
           }
