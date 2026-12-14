@@ -990,6 +990,12 @@ object ChatController {
     }
   }
 
+  /** The bridge checks the native engine, not only the Compose state. */
+  suspend fun vaultEngineStopped(): Boolean {
+    val r = sendCmd(null, CC.CheckChatRunning(), log = false)
+    return r.result is CR.ChatStopped
+  }
+
   suspend fun apiStopChat(): Boolean {
     val r = sendCmd(null, CC.ApiStopChat())
     if (r.result is CR.ChatStopped) return true
@@ -1004,8 +1010,8 @@ object ChatController {
 
   suspend fun apiSetEncryptLocalFiles(enable: Boolean) = sendCommandOkResp(null, CC.ApiSetEncryptLocalFiles(enable))
 
-  suspend fun apiSaveAppSettings(settings: AppSettings) {
-    val r = sendCmd(null, CC.ApiSaveSettings(settings))
+  suspend fun apiSaveAppSettings(settings: AppSettings, log: Boolean = true) {
+    val r = sendCmd(null, CC.ApiSaveSettings(settings), log = log)
     if (r.result is CR.CmdOk) return
     throw Exception("failed to set app settings: ${r.responseType} ${r.details}")
   }
@@ -1016,8 +1022,8 @@ object ChatController {
     throw Exception("failed to get app settings: ${r.responseType} ${r.details}")
   }
 
-  suspend fun apiExportArchive(config: ArchiveConfig): List<ArchiveError> {
-    val r = sendCmd(null, CC.ApiExportArchive(config))
+  suspend fun apiExportArchive(config: ArchiveConfig, log: Boolean = true): List<ArchiveError> {
+    val r = sendCmd(null, CC.ApiExportArchive(config), log = log)
     if (r is API.Result && r.res is CR.ArchiveExported) return r.res.archiveErrors
     throw Exception("failed to export archive: ${r.responseType} ${r.details}")
   }

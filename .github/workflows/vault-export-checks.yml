@@ -2,7 +2,7 @@ name: vault-export-checks
 
 on:
   push:
-    branches: [feature/resilience-vault-handoff-20261028, feature/resilience-vault-verified-handoff-20261214]
+    branches: [feature/resilience-vault-handoff-20261028, feature/resilience-vault-verified-handoff-20261214, feature/resilience-vault-cooperative-20261214]
   workflow_dispatch:
 
 permissions:

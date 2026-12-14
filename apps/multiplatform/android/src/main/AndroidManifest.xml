@@ -3,6 +3,10 @@
     xmlns:tools="http://schemas.android.com/tools"
     package="chat.simplex.app">
 
+  <!-- Specific same-signature IPC; both runtime gates are false by default. -->
+  <permission android:name="org.lepotager.resiliencevault.permission.SIMPLEX_COOP"
+      android:protectionLevel="signature" />
+
   <uses-feature android:name="android.hardware.camera" />
 
   <uses-permission android:name="android.permission.CAMERA" />
@@ -29,6 +33,8 @@
 
   <!-- Allows to query app name and icon that can open specific file type -->
   <queries>
+    <package android:name="org.lepotager.resiliencevault" />
+    <package android:name="org.lepotager.resiliencevault.debug" />
     <intent>
       <action android:name="android.intent.action.VIEW" />
       <data android:mimeType="*/*" />
@@ -46,6 +52,11 @@
       android:supportsRtl="true"
       android:theme="@style/Theme.SimpleX">
     <!--      android:localeConfig="@xml/locales_config"-->
+
+    <service android:name=".vaultbridge.VaultBridgeService"
+        android:exported="true" android:permission="org.lepotager.resiliencevault.permission.SIMPLEX_COOP" />
+    <activity android:name=".vaultbridge.VaultBridgeSettingsActivity"
+        android:exported="true" android:permission="org.lepotager.resiliencevault.permission.SIMPLEX_COOP" />
 
     <!-- Main activity -->
     <activity
