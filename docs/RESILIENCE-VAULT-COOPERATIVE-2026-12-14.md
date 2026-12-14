@@ -86,3 +86,5 @@ https://developer.android.com/reference/android/app/ActivityManager#clearApplica
 Les tests unitaires couvrent toutes les combinaisons de préconditions,
 l'expiration, la révocation, la consommation et le redémarrage. Aucun essai
 destructif sur des données réelles.
+
+Validation indépendante de Gradle : `bash tools/vault-bridge/test-policy.sh` compile et exécute le code de politique Java réel, sans dépendance Android ni Maven. Le test couvre notamment les 64 combinaisons de critères et 16 consommateurs concurrents de l’autorisation à usage unique.

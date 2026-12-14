@@ -25,6 +25,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Standalone bridge policy tests (JDK only)
+        run: bash tools/vault-bridge/test-policy.sh
       - uses: gradle/actions/setup-gradle@v4
       - name: Desktop tests and Android compilation
         working-directory: apps/multiplatform
